@@ -158,6 +158,37 @@ async function fetchJsonOnce<T>(url: string, options: FetchJsonOptions): Promise
   }
 }
 
+/**
+ * Races a promise against a timeout for upstream helpers that accept no
+ * AbortSignal (hk-bus-eta fetchEtas, fetchEtaDb). The underlying request
+ * keeps running, but the caller settles, so pool slots free and error or
+ * stale-fallback paths can take over instead of pending forever. Prefer
+ * passing a real signal where the fetch supports one.
+ */
+export async function withUpstreamTimeout<T>(
+  promise: Promise<T>,
+  options?: { timeoutMs?: number }
+): Promise<T> {
+  const timeoutMs = options?.timeoutMs ?? resolveTimeoutMs('live')
+
+  return await new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new UpstreamTimeoutError())
+    }, timeoutMs)
+
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
+
 export async function fetchJson<T>(url: string, options: FetchJsonOptions = {}): Promise<T> {
   const retries = options.retries ?? 1
   const retryDelayMs = options.retryDelayMs ?? 800

@@ -149,24 +149,31 @@ export function LrtRoutesView({
   const [stopEtas, setStopEtas] = React.useState<Record<string, Eta[]>>({})
 
   React.useEffect(() => {
-    let cancelled = false
-    listLrtRoutes()
-      .then((data) => {
-        if (!cancelled) {
-          setRoutes(data.sort(sortRoutes))
-          setError(null)
+    const controller = new AbortController()
+    listLrtRoutes({ signal: controller.signal })
+      .then((load) => {
+        setRoutes([...load.routes].sort(sortRoutes))
+        setError(null)
+        // Stale-while-revalidate: pick up the rebuilt list when the
+        // background revalidation lands, keeping a failed rebuild silent.
+        if (load.refreshed) {
+          load.refreshed
+            .then((fresh) => {
+              if (!controller.signal.aborted) setRoutes([...fresh].sort(sortRoutes))
+            })
+            .catch(() => {})
         }
       })
       .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : t('errors.updateFailedGeneric'))
-        }
+        // A cleanup abort is not an error worth surfacing.
+        if (controller.signal.aborted) return
+        setError(err instanceof Error ? err.message : t('errors.updateFailedGeneric'))
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [t, retryKey])
 
@@ -186,29 +193,43 @@ export function LrtRoutesView({
   React.useEffect(() => {
     if (!selectedRoute || stationIds.length === 0) return
 
-    let cancelled = false
+    // One controller per route selection: aborting on cleanup frees the
+    // pool and its in-flight station fetches immediately, so switching
+    // routes or language never stacks a second fetch storm on the first
+    // (issue #152). hk-bus-eta requests themselves are not cancellable,
+    // but their awaits settle and the per-fetch timeout bounds them.
+    const controller = new AbortController()
+    const signal = controller.signal
     let inFlight = false
     const bound = selectedRoute.bound.lightRail ?? ''
     const route = selectedRoute.route
     const serviceType = selectedRoute.serviceType
 
     const load = async () => {
-      if (cancelled || inFlight) return
+      if (signal.aborted || inFlight) return
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       inFlight = true
       try {
-        const results = await promisePool(stationIds, 4, async (stationId) => {
-          const etas = await fetchLrtEtasForStop({
-            route,
-            bound,
-            serviceType,
-            stationId,
-            language: lang,
-          })
-          return { stationId, etas }
-        })
+        const results = await promisePool(
+          stationIds,
+          4,
+          async (stationId) => {
+            const etas = await fetchLrtEtasForStop(
+              {
+                route,
+                bound,
+                serviceType,
+                stationId,
+                language: lang,
+              },
+              { signal }
+            )
+            return { stationId, etas }
+          },
+          { signal }
+        )
 
-        if (cancelled) return
+        if (signal.aborted) return
 
         const next: Record<string, Eta[]> = {}
         for (const result of results) {
@@ -217,6 +238,10 @@ export function LrtRoutesView({
           }
         }
         setStopEtas(next)
+      } catch {
+        // promisePool only rejects when this effect's signal aborted
+        // mid-run; workers catch their own per-station errors into the
+        // settled results above. The next selection or poll takes over.
       } finally {
         inFlight = false
       }
@@ -234,7 +259,7 @@ export function LrtRoutesView({
     const intervalMs = (autoRefreshSeconds ?? 30) * 1000
     if (intervalMs <= 0) {
       return () => {
-        cancelled = true
+        controller.abort()
         document.removeEventListener('visibilitychange', onVisibility)
       }
     }
@@ -243,7 +268,7 @@ export function LrtRoutesView({
     }, intervalMs)
 
     return () => {
-      cancelled = true
+      controller.abort()
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisibility)
     }

@@ -6,9 +6,10 @@ import {
   ETA_DB_CACHE_KEY,
   ETA_DB_INDEX_KEY,
   ETA_DB_MD5_KEY,
+  LRT_ROUTES_CACHE_KEY,
   lrtRouteEtaKey,
 } from '@/lib/eta/cache/keys'
-import { CACHE_POLICIES, createMetaForPolicy, isFresh } from '@/lib/eta/cache/policy'
+import { CACHE_POLICIES, createMetaForPolicy, isFresh, isWithinStale } from '@/lib/eta/cache/policy'
 import { MicroCache } from '@/lib/eta/cache/micro-cache'
 import {
   getEtaDbSnapshot,
@@ -33,8 +34,8 @@ import {
   type SerializedEtaDbIndexes,
   type StopRouteEntry,
 } from '@/lib/eta/eta-db-index'
-import { fetchJson, getAdaptiveConcurrency } from '@/lib/eta/http'
-import { getCachedValue } from '@/lib/eta/direct/shared'
+import { fetchJson, getAdaptiveConcurrency, withUpstreamTimeout } from '@/lib/eta/http'
+import { awaitWithAbort, getCachedValue } from '@/lib/eta/direct/shared'
 import {
   inferJointRouteNumbers,
   jointRouteGroupKey,
@@ -885,9 +886,116 @@ export async function listMtrRoutes(): Promise<RouteListEntry[]> {
   return mtrRoutes
 }
 
-export async function listLrtRoutes(): Promise<RouteListEntry[]> {
-  const { lrtRoutes } = await getEtaDbIndexes()
-  return lrtRoutes
+const LRT_ROUTES_POLICY = CACHE_POLICIES.lrtRoutes
+const lrtRoutesCache = new MicroCache<RouteListEntry[]>({
+  ttlMs: LRT_ROUTES_POLICY.ttlMs,
+  maxSize: 2,
+})
+let lrtRoutesRevalidate: Promise<RouteListEntry[]> | null = null
+
+export type ListLrtRoutesDeps = {
+  getIndexes: () => Promise<EtaDbIndexes>
+}
+
+const defaultListLrtRoutesDeps: ListLrtRoutesDeps = {
+  getIndexes: getEtaDbIndexes,
+}
+
+export type LrtRoutesLoad = {
+  routes: RouteListEntry[]
+  /**
+   * Resolves with the rebuilt list when this call returned a stale copy and
+   * a background revalidation was kicked. Null when the copy was already
+   * fresh or this call did the build itself. Rejects when the rebuild
+   * fails; the stale list stays usable on screen either way.
+   */
+  refreshed: Promise<RouteListEntry[]> | null
+}
+
+async function buildLrtRoutes(deps: ListLrtRoutesDeps): Promise<RouteListEntry[]> {
+  const { lrtRoutes } = await deps.getIndexes()
+  // Copy so neither callers nor the persisted cache record alias the
+  // shared index array: views sort their list in place.
+  return [...lrtRoutes]
+}
+
+function revalidateLrtRoutes(deps: ListLrtRoutesDeps): Promise<RouteListEntry[]> {
+  if (!lrtRoutesRevalidate) {
+    lrtRoutesRevalidate = buildLrtRoutes(deps)
+      .then((routes) => {
+        lrtRoutesCache.set(LRT_ROUTES_CACHE_KEY, routes, LRT_ROUTES_POLICY.ttlMs)
+        const meta = createMetaForPolicy(LRT_ROUTES_POLICY)
+        // Persistence must never fail a read.
+        void idbSet(LRT_ROUTES_CACHE_KEY, { value: routes, ...meta }).catch(() => {})
+        return routes
+      })
+      .finally(() => {
+        lrtRoutesRevalidate = null
+      })
+  }
+  return lrtRoutesRevalidate
+}
+
+async function readCachedLrtRoutes(): Promise<{
+  value: RouteListEntry[]
+  fresh: boolean
+} | null> {
+  const memory = lrtRoutesCache.get(LRT_ROUTES_CACHE_KEY)
+  if (memory) return { value: memory, fresh: true }
+
+  const stored = await idbGet<RouteListEntry[]>(LRT_ROUTES_CACHE_KEY)
+  if (!stored?.value) return null
+  const value = stored.value
+
+  if (isFresh(stored)) {
+    const remainingTtlMs = stored.expiresAt - Date.now()
+    if (remainingTtlMs > 0) {
+      lrtRoutesCache.set(LRT_ROUTES_CACHE_KEY, value, remainingTtlMs)
+    }
+    return { value, fresh: true }
+  }
+
+  const maxStaleMs = LRT_ROUTES_POLICY.maxStaleMs ?? 0
+  if (maxStaleMs > 0 && isWithinStale(stored, maxStaleMs)) {
+    return { value, fresh: false }
+  }
+  return null
+}
+
+/**
+ * Stale-while-revalidate Light Rail route list (issue #152). A cached copy,
+ * fresh or stale, is returned without waiting on the shared ETA DB index
+ * build; a stale copy triggers a deduped background rebuild whose result
+ * lands in the cache and in `refreshed`. Only a true cold start awaits the
+ * build, honouring the caller's signal at the await boundary: the build
+ * itself keeps running detached so the expensive shared work is not wasted.
+ */
+export async function listLrtRoutes(
+  options?: { signal?: AbortSignal },
+  deps: ListLrtRoutesDeps = defaultListLrtRoutesDeps
+): Promise<LrtRoutesLoad> {
+  const signal = options?.signal
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError')
+  }
+
+  const cached = await readCachedLrtRoutes()
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError')
+  }
+
+  if (cached) {
+    if (cached.fresh) return { routes: cached.value, refreshed: null }
+    const refreshed = revalidateLrtRoutes(deps)
+    // A failed rebuild keeps the stale list on screen; callers that ignore
+    // `refreshed` must not surface an unhandled rejection either.
+    refreshed.catch(() => {})
+    return { routes: cached.value, refreshed }
+  }
+
+  // Cold start: nothing cached, the first build is the only way forward.
+  const routes = await awaitWithAbort(revalidateLrtRoutes(deps), signal)
+  return { routes, refreshed: null }
 }
 
 export async function fetchMtrEtasForStop(params: {
@@ -937,6 +1045,7 @@ export async function fetchLrtEtasForStop(
     serviceType: string
     stationId: string
     language: UiLanguage
+    signal?: AbortSignal
   },
   deps: FetchLrtEtasForStopDeps = defaultFetchLrtEtasForStopDeps
 ): Promise<Eta[]> {
@@ -959,6 +1068,7 @@ export async function fetchLrtEtasForStop(
     policyKey: 'lrtRouteEta',
     policy: CACHE_POLICIES.lrtRouteEta,
     allowStale: true,
+    signal: params.signal,
     fetcher: async () => {
       const { lrtRoutes } = await deps.getIndexes()
       const entry = lrtRoutes.find((item) => {
@@ -972,11 +1082,19 @@ export async function fetchLrtEtasForStop(
       const seq = stops.findIndex((id) => lrtStopIdsEqual(id, stopId))
       if (seq < 0) return []
 
-      return await deps.fetchVariantEtas({
-        ...entry,
-        seq,
-        language: toHkBusEtaLanguage(params.language),
-      })
+      // hk-bus-eta fetchEtas accepts no AbortSignal, so a stalled upstream
+      // would pend forever and hang its pool slot (issue #152). Race the
+      // await against a timeout instead. The caller's signal is NOT passed
+      // in here on purpose: this promise is shared through the in-flight
+      // cache, and one caller aborting must not poison it for the others.
+      // Caller aborts are handled at the getCachedValue await boundary.
+      return await withUpstreamTimeout(
+        deps.fetchVariantEtas({
+          ...entry,
+          seq,
+          language: toHkBusEtaLanguage(params.language),
+        })
+      )
     },
   })
 

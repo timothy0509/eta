@@ -456,7 +456,7 @@ export async function fetchLrtEtasForStop(
   const key = `lrt:etas:${route}|${bound}|${serviceType}|${stationId}|${params.language}`
   return await fetchJsonDedupe(
     key,
-    async () => fetchLrtEtasForStopDirect({ ...params, stationId }),
+    async () => fetchLrtEtasForStopDirect({ ...params, stationId, signal: options?.signal }),
     {
       signal: options?.signal,
     }

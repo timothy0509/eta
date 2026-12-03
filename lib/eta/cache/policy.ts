@@ -18,6 +18,15 @@ export const CACHE_POLICIES = {
   mtrSchedule: { ttlMs: 30_000, maxStaleMs: 90_000, persist: false },
   lrtSchedule: { ttlMs: 30_000, maxStaleMs: 90_000, persist: false },
   lrtRouteEta: { ttlMs: 30_000, maxStaleMs: 90_000, persist: false },
+  // Light Rail route list carved out of the shared ETA DB indexes (issue
+  // #152). Fresh for a day; long stale window because the list only changes
+  // with dataset releases, and a stale copy keeps the LRT routes tab usable
+  // while the heavy index rebuild revalidates in the background.
+  lrtRoutes: {
+    ttlMs: 24 * 60 * 60 * 1000,
+    maxStaleMs: 30 * 24 * 60 * 60 * 1000,
+    persist: true,
+  },
   etaDb: { ttlMs: 24 * 60 * 60 * 1000, persist: true },
   kmbStaticList: { ttlMs: 24 * 60 * 60 * 1000, persist: true },
   kmbRouteGeometry: {

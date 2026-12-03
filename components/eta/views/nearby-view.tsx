@@ -182,10 +182,18 @@ function useLrtRouteStations() {
   React.useEffect(() => {
     let cancelled = false
     listLrtRoutes()
-      .then((data) => {
+      .then((load) => {
         if (cancelled) return
-        setRoutes(data)
+        setRoutes(load.routes)
         setError(null)
+        // Stale-while-revalidate: swap in the rebuilt list when it lands.
+        if (load.refreshed) {
+          load.refreshed
+            .then((fresh) => {
+              if (!cancelled) setRoutes(fresh)
+            })
+            .catch(() => {})
+        }
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load LRT routes')

@@ -238,10 +238,12 @@ export function LrtRoutesView({
           }
         }
         setStopEtas(next)
-      } catch {
+      } catch (err) {
         // promisePool only rejects when this effect's signal aborted
         // mid-run; workers catch their own per-station errors into the
-        // settled results above. The next selection or poll takes over.
+        // settled results above. Anything else is unexpected: keep it
+        // visible rather than silently dropping a whole ETA round.
+        if (!signal.aborted) console.error('[LRT] Station ETA load failed', err)
       } finally {
         inFlight = false
       }

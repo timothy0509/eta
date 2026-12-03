@@ -110,6 +110,39 @@ describe('getEtaDbSnapshot timeout', () => {
     }
   })
 
+  it('gives weak networks the longer 90s snapshot deadline', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('navigator', { connection: { effectiveType: '3g' } })
+      const { getEtaDbSnapshot } = await loadModule()
+      mockFetchEtaDb.mockReturnValue(new Promise(() => {}))
+      mockFetchEtaDbMd5.mockResolvedValue('md5')
+
+      const pending = getEtaDbSnapshot()
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: 'UpstreamTimeoutError',
+      })
+
+      // Past the fast-network deadline (45s): on 3g the download still
+      // has its full headroom.
+      await vi.advanceTimersByTimeAsync(60_000)
+      const state = await Promise.race([
+        pending.then(
+          () => 'settled',
+          () => 'settled'
+        ),
+        Promise.resolve('pending'),
+      ])
+      expect(state).toBe('pending')
+
+      await vi.advanceTimersByTimeAsync(30_001)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('dedupes concurrent cold downloads into one fetch', async () => {
     const { getEtaDbSnapshot } = await loadModule()
     const gate = deferred<EtaDb>()

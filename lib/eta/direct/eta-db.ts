@@ -941,9 +941,13 @@ async function readCachedLrtRoutes(): Promise<{
   fresh: boolean
 } | null> {
   const memory = lrtRoutesCache.get(LRT_ROUTES_CACHE_KEY)
-  if (memory) return { value: memory, fresh: true }
+  // Copy on read: the cache keeps the canonical array, so a caller sorting
+  // its list in place can never corrupt it.
+  if (memory) return { value: [...memory], fresh: true }
 
-  const stored = await idbGet<RouteListEntry[]>(LRT_ROUTES_CACHE_KEY)
+  // An IDB failure (quota, private mode) is a miss, not a dead tab: fall
+  // through to the network build instead of rejecting.
+  const stored = await idbGet<RouteListEntry[]>(LRT_ROUTES_CACHE_KEY).catch(() => null)
   if (!stored?.value) return null
   const value = stored.value
 
@@ -952,12 +956,12 @@ async function readCachedLrtRoutes(): Promise<{
     if (remainingTtlMs > 0) {
       lrtRoutesCache.set(LRT_ROUTES_CACHE_KEY, value, remainingTtlMs)
     }
-    return { value, fresh: true }
+    return { value: [...value], fresh: true }
   }
 
   const maxStaleMs = LRT_ROUTES_POLICY.maxStaleMs ?? 0
   if (maxStaleMs > 0 && isWithinStale(stored, maxStaleMs)) {
-    return { value, fresh: false }
+    return { value: [...value], fresh: false }
   }
   return null
 }
@@ -986,7 +990,9 @@ export async function listLrtRoutes(
 
   if (cached) {
     if (cached.fresh) return { routes: cached.value, refreshed: null }
-    const refreshed = revalidateLrtRoutes(deps)
+    // Wrap so callers receive their own copy: `refreshed` resolves with
+    // the array the cache keeps, and one in-place sort must not corrupt it.
+    const refreshed = revalidateLrtRoutes(deps).then((fresh) => [...fresh])
     // A failed rebuild keeps the stale list on screen; callers that ignore
     // `refreshed` must not surface an unhandled rejection either.
     refreshed.catch(() => {})
@@ -995,7 +1001,7 @@ export async function listLrtRoutes(
 
   // Cold start: nothing cached, the first build is the only way forward.
   const routes = await awaitWithAbort(revalidateLrtRoutes(deps), signal)
-  return { routes, refreshed: null }
+  return { routes: [...routes], refreshed: null }
 }
 
 export async function fetchMtrEtasForStop(params: {

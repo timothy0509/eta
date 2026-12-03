@@ -161,6 +161,35 @@ describe('listLrtRoutes stale-while-revalidate', () => {
     expect(getIndexes).toHaveBeenCalledTimes(2)
   })
 
+  it('treats an IDB failure as a miss and builds from the network', async () => {
+    const { listLrtRoutes } = await loadModule()
+    const entry = makeLrtEntry('505')
+    // Quota or private-mode IDB failures must not kill the tab: the call
+    // falls through to a fresh build.
+    idbGet.mockRejectedValueOnce(new Error('quota'))
+    const getIndexes = vi.fn(async () => indexesFor([entry]))
+
+    const load = await listLrtRoutes(undefined, { getIndexes })
+
+    expect(load.routes).toEqual([entry])
+    expect(getIndexes).toHaveBeenCalledTimes(1)
+  })
+
+  it('hands each caller its own array copy', async () => {
+    const { listLrtRoutes } = await loadModule()
+    const entry = makeLrtEntry('505')
+    const getIndexes = vi.fn(async () => indexesFor([entry]))
+
+    const first = await listLrtRoutes(undefined, { getIndexes })
+    const second = await listLrtRoutes(undefined, { getIndexes })
+
+    expect(first.routes).not.toBe(second.routes)
+    // An in-place mutation of one caller's list leaves the cache intact.
+    first.routes.length = 0
+    const third = await listLrtRoutes(undefined, { getIndexes })
+    expect(third.routes).toEqual([entry])
+  })
+
   it('dedupes concurrent cold callers into one build', async () => {
     const { listLrtRoutes } = await loadModule()
     const entry = makeLrtEntry('55')

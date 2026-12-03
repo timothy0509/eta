@@ -106,7 +106,10 @@ async function loadLrtSchedule(
   if (signal?.aborted) {
     throw new DOMException('The operation was aborted.', 'AbortError')
   }
-  const routes = await listLrtRoutes()
+  const { routes } = await listLrtRoutes({ signal })
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError')
+  }
   const stopId = stationIdToLrtStopId(stationId)
   if (!stopId) {
     return {
@@ -143,6 +146,7 @@ async function loadLrtSchedule(
         serviceType: entry.serviceType,
         stationId: stationIdForEta,
         language: 'tc',
+        signal,
       })
 
       return etas.flatMap((eta) => {

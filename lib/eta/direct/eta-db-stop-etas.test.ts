@@ -803,4 +803,80 @@ describe('fetchLrtEtasForStop cache', () => {
 
     expect(fetchVariantEtas).toHaveBeenCalledTimes(2)
   })
+
+  it('rejects with UpstreamTimeoutError when the variant fetch stalls', async () => {
+    vi.useFakeTimers()
+    try {
+      const entry = makeLrtEntry({ route: '501', stops: ['LR1', 'LR2'] })
+      // hk-bus-eta fetchEtas accepts no signal: without the timeout race a
+      // stalled upstream would hang the pool slot forever (issue #152).
+      const fetchVariantEtas = vi.fn().mockReturnValue(new Promise(() => {}))
+      const deps = {
+        getIndexes: async () => lrtIndexes(entry),
+        fetchVariantEtas,
+      }
+
+      const assertion = expect(
+        fetchLrtEtasForStop(
+          { route: '501', bound: 'O', serviceType: '1', stationId: '1', language: 'tc' },
+          deps
+        )
+      ).rejects.toMatchObject({ name: 'UpstreamTimeoutError' })
+
+      // Live timeout is 8s on fast networks.
+      await vi.advanceTimersByTimeAsync(9_000)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not poison the shared fetch when one caller aborts', async () => {
+    const entry = makeLrtEntry({ route: '502', stops: ['LR1', 'LR2'] })
+    const eta = {
+      eta: '2026-08-02T15:30:00+08:00',
+      dest: { en: 'X', zh: 'X' },
+      remark: { en: '', zh: '' },
+      co: 'lightRail',
+    } as Eta
+    let release: (() => void) | null = null
+    const fetchVariantEtas = vi.fn(
+      () =>
+        new Promise<Eta[]>((resolve) => {
+          release = () => resolve([eta])
+        })
+    )
+    const deps = {
+      getIndexes: async () => lrtIndexes(entry),
+      fetchVariantEtas,
+    }
+    const controller = new AbortController()
+
+    // Caller A starts the fetch, then unmounts (route switch).
+    const pendingA = fetchLrtEtasForStop(
+      {
+        route: '502',
+        bound: 'O',
+        serviceType: '1',
+        stationId: '1',
+        language: 'tc',
+        signal: controller.signal,
+      },
+      deps
+    )
+    // Caller B joins the same in-flight fetch with a live signal.
+    const pendingB = fetchLrtEtasForStop(
+      { route: '502', bound: 'O', serviceType: '1', stationId: '1', language: 'tc' },
+      deps
+    )
+
+    controller.abort()
+    await expect(pendingA).rejects.toMatchObject({ name: 'AbortError' })
+
+    // B must not inherit A's abort: the shared fetch settles normally.
+    release!()
+    const valueB = await pendingB
+    expect(valueB.length).toBeGreaterThan(0)
+    expect(fetchVariantEtas).toHaveBeenCalledTimes(1)
+  })
 })

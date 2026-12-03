@@ -33,7 +33,12 @@ function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
-function awaitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+/**
+ * Awaits a promise but rejects as soon as the signal aborts. The promise
+ * itself keeps running: for shared in-flight fetches (getCachedValue) the
+ * result still lands in the cache for the next caller.
+ */
+export function awaitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise
   throwIfAborted(signal)
   return new Promise<T>((resolve, reject) => {

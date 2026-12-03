@@ -68,3 +68,8 @@ export function lrtRouteEtaKey(params: {
 }): string {
   return `lrt-route-eta:${params.route}|${params.bound}|${params.serviceType}|${params.stationId}|${params.language}`
 }
+
+// Stale-while-revalidate copy of the Light Rail route list (issue #152):
+// small enough to persist on its own so the LRT routes view can render
+// instantly while the shared ETA DB index rebuild revalidates behind it.
+export const LRT_ROUTES_CACHE_KEY = 'lrt:routes:v1'

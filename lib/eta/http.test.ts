@@ -6,6 +6,7 @@ import {
   getAdaptiveConcurrency,
   isWeakNetworkConnection,
   resolveTimeoutMs,
+  withUpstreamTimeout,
 } from './http'
 
 afterEach(() => {
@@ -219,5 +220,87 @@ describe('fetchJson', () => {
     const weak = resolveTimeoutMs('route')
 
     expect(weak).toBeGreaterThanOrEqual(fast)
+  })
+})
+
+describe('withUpstreamTimeout', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (error: unknown) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  it('passes the value through before the timeout', async () => {
+    const gate = deferred<string>()
+
+    const pending = withUpstreamTimeout(gate.promise, { timeoutMs: 5_000 })
+    gate.resolve('value')
+    await expect(pending).resolves.toBe('value')
+  })
+
+  it('propagates an upstream rejection immediately', async () => {
+    const gate = deferred<string>()
+
+    const pending = withUpstreamTimeout(gate.promise, { timeoutMs: 5_000 })
+    const assertion = expect(pending).rejects.toThrow('upstream broke')
+    gate.reject(new Error('upstream broke'))
+    await assertion
+  })
+
+  it('rejects with UpstreamTimeoutError when the upstream stalls', async () => {
+    vi.useFakeTimers()
+    try {
+      const never = new Promise<string>(() => {})
+      const pending = withUpstreamTimeout(never, { timeoutMs: 5_000 })
+      const assertion = expect(pending).rejects.toThrow(UpstreamTimeoutError)
+
+      await vi.advanceTimersByTimeAsync(4_999)
+      // Still pending right before the deadline.
+      await expect(Promise.race([pending, Promise.resolve('pending')])).resolves.toBe('pending')
+      await vi.advanceTimersByTimeAsync(1)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('defaults to the live timeout when none is given', async () => {
+    setConnection({ saveData: false, effectiveType: '4g' })
+    vi.useFakeTimers()
+    try {
+      const never = new Promise<string>(() => {})
+      const pending = withUpstreamTimeout(never)
+      const assertion = expect(pending).rejects.toThrow(UpstreamTimeoutError)
+
+      await vi.advanceTimersByTimeAsync(7_999)
+      await expect(Promise.race([pending, Promise.resolve('pending')])).resolves.toBe('pending')
+      await vi.advanceTimersByTimeAsync(1)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps a late upstream settlement from becoming an unhandled rejection', async () => {
+    vi.useFakeTimers()
+    try {
+      const gate = deferred<string>()
+      const pending = withUpstreamTimeout(gate.promise, { timeoutMs: 100 })
+      const assertion = expect(pending).rejects.toThrow(UpstreamTimeoutError)
+
+      await vi.advanceTimersByTimeAsync(100)
+      await assertion
+
+      // The request itself keeps running after the race was lost.
+      gate.resolve('late')
+      await gate.promise
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -12,6 +12,7 @@ import {
   fetchKmbRouteStops,
   fetchKmbStopEtas,
   fetchKmbStops,
+  fetchLrtEtasForStop,
 } from './client'
 import {
   fetchKmbStopEtas as fetchKmbStopEtasDirect,
@@ -21,6 +22,7 @@ import {
   getKmbStops,
   type KmbStopEtasResponse as DirectKmbStopEtasResponse,
 } from '@/lib/eta/direct/kmb'
+import { fetchLrtEtasForStop as fetchLrtEtasForStopDirect } from '@/lib/eta/direct/eta-db'
 import { getCachedValue } from '@/lib/eta/direct/shared'
 
 vi.mock('@/lib/eta/direct/kmb', async (importOriginal) => {
@@ -35,6 +37,14 @@ vi.mock('@/lib/eta/direct/kmb', async (importOriginal) => {
   }
 })
 
+vi.mock('@/lib/eta/direct/eta-db', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/eta/direct/eta-db')>()
+  return {
+    ...original,
+    fetchLrtEtasForStop: vi.fn(),
+  }
+})
+
 vi.mock('@/lib/eta/direct/shared', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/eta/direct/shared')>()
   return { ...original, getCachedValue: vi.fn() }
@@ -45,6 +55,7 @@ const mockGetKmbRouteInfo = vi.mocked(getKmbRouteInfo)
 const mockGetKmbRouteStops = vi.mocked(getKmbRouteStops)
 const mockGetKmbRouteList = vi.mocked(getKmbRouteList)
 const mockFetchKmbStopEtasDirect = vi.mocked(fetchKmbStopEtasDirect)
+const mockFetchLrtEtasForStopDirect = vi.mocked(fetchLrtEtasForStopDirect)
 const mockGetCachedValue = vi.mocked(getCachedValue)
 
 function deferred<T>() {
@@ -363,6 +374,39 @@ describe('fetchKmbRouteInfo abort signal', () => {
     })
 
     expect(mockGetKmbRouteInfo).toHaveBeenCalledWith(
+      expect.objectContaining({ signal: controller.signal })
+    )
+  })
+})
+
+describe('fetchLrtEtasForStop abort signal', () => {
+  beforeEach(() => {
+    mockFetchLrtEtasForStopDirect.mockReset()
+  })
+
+  it('rejects with AbortError without calling the direct fetcher when already aborted', async () => {
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(
+      fetchLrtEtasForStop(
+        { route: '505', bound: 'O', serviceType: '1', stationId: '1', language: 'tc' },
+        { signal: controller.signal }
+      )
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(mockFetchLrtEtasForStopDirect).not.toHaveBeenCalled()
+  })
+
+  it('forwards the signal to the direct fetcher', async () => {
+    mockFetchLrtEtasForStopDirect.mockResolvedValue([])
+    const controller = new AbortController()
+
+    await fetchLrtEtasForStop(
+      { route: '505', bound: 'O', serviceType: '1', stationId: '1', language: 'tc' },
+      { signal: controller.signal }
+    )
+
+    expect(mockFetchLrtEtasForStopDirect).toHaveBeenCalledWith(
       expect.objectContaining({ signal: controller.signal })
     )
   })

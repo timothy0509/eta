@@ -87,9 +87,12 @@ describe('activeHeadwayIndex', () => {
 })
 
 describe('getDayType', () => {
-  it('classifies Mon-Fri as weekday', () => {
-    expect(getDayType(date('2026-10-16T12:00:00'), [])).toBe('weekday') // Friday
-    expect(getDayType(date('2026-10-19T12:00:00'), [])).toBe('weekday') // Monday
+  it('classifies each weekday separately', () => {
+    expect(getDayType(date('2026-10-19T12:00:00'), [])).toBe('monday')
+    expect(getDayType(date('2026-10-20T12:00:00'), [])).toBe('tuesday')
+    expect(getDayType(date('2026-10-21T12:00:00'), [])).toBe('wednesday')
+    expect(getDayType(date('2026-10-22T12:00:00'), [])).toBe('thursday')
+    expect(getDayType(date('2026-10-16T12:00:00'), [])).toBe('friday')
   })
 
   it('classifies Saturday and Sunday', () => {
@@ -104,6 +107,38 @@ describe('getDayType', () => {
 
   it('lets a holiday-list match win over the weekend', () => {
     expect(getDayType(date('2026-10-17T12:00:00'), ['2026-10-17'])).toBe('holiday')
+  })
+})
+
+describe('legacy folded weekday tables', () => {
+  const folded: VariantSchedule = {
+    src: ['3001'],
+    span: { weekday: ['0600', '2200'] },
+    headway: { weekday: [[360, 1320, 10]] },
+    departures: { weekday: [400, 430] },
+  }
+
+  it('serves the folded table for every weekday when no per-day key exists', () => {
+    for (const day of ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'] as const) {
+      const resolved = scheduleForStop(folded, null, day)
+      expect(resolved.windows).toEqual([[360, 1320, 10]])
+      expect(resolved.span).toEqual(['0600', '2200'])
+    }
+  })
+
+  it('prefers a per-day table over the folded one', () => {
+    const mixed: VariantSchedule = {
+      ...folded,
+      headway: { weekday: [[360, 1320, 10]], tuesday: [[360, 1320, 5]] },
+    }
+    expect(scheduleForStop(mixed, null, 'tuesday').windows).toEqual([[360, 1320, 5]])
+    expect(scheduleForStop(mixed, null, 'monday').windows).toEqual([[360, 1320, 10]])
+  })
+
+  it('does not borrow the folded table for other days', () => {
+    expect(scheduleForStop(folded, null, 'saturday').windows).toBeNull()
+    expect(scheduleForStop(folded, null, 'sunday').windows).toBeNull()
+    expect(scheduleForStop(folded, null, 'holiday').windows).toBeNull()
   })
 })
 

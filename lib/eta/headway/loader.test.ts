@@ -39,7 +39,20 @@ describe('loadHeadwayIndex validation', () => {
       json: async () => indexWith(validVariant),
     } as Response)
     await loadHeadwayIndex()
-    expect(fetchSpy).toHaveBeenCalledWith('/headway/headway.json?v=3', { cache: 'force-cache' })
+    expect(fetchSpy).toHaveBeenCalledWith('/headway/headway.json?v=4', { cache: 'force-cache' })
+  })
+
+  it('accepts per-day keys as well as the legacy folded weekday key', async () => {
+    mockIndex(
+      indexWith({
+        src: ['1001'],
+        span: { monday: ['0535', '2340'], saturday: ['0600', '2300'] },
+        headway: { monday: [[335, 425, 15]], saturday: [[360, 1380, 20]] },
+        departures: { tuesday: [405] },
+      })
+    )
+    const index = await loadHeadwayIndex()
+    expect(index?.variants['kmb|1|O|1']?.span.monday).toEqual(['0535', '2340'])
   })
 
   it('rejects an unknown day-type key in departures', async () => {

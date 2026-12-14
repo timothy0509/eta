@@ -3,7 +3,7 @@
 import { CalendarDays, ChevronRight } from 'lucide-react'
 import * as React from 'react'
 
-import { FullTimetable, daysWithData } from '@/components/eta/route-details-dialog'
+import { BandLabel, FullTimetable } from '@/components/eta/route-details-dialog'
 import {
   Dialog,
   DialogContent,
@@ -12,19 +12,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { buildTimetableBands } from '@/lib/eta/headway/bands'
 import { getDayType, resolveVariantKey } from '@/lib/eta/headway/lookup'
-import type { DayType } from '@/lib/eta/headway/types'
 import { useHeadwayIndex } from '@/lib/eta/headway/use-headway-schedule'
 import { useTranslations } from '@/lib/eta/i18n'
 import type { UiLanguage } from '@/lib/eta/types'
 import { cn } from '@/lib/utils'
-
-const DAY_LABEL_KEYS: Record<DayType, string> = {
-  weekday: 'kmb.scheduleWeekday',
-  saturday: 'kmb.scheduleSaturday',
-  sunday: 'kmb.scheduleSunday',
-  holiday: 'kmb.scheduleHoliday',
-}
 
 /**
  * Timetable popup for the route view. The trigger looks like the old
@@ -55,22 +48,22 @@ export function RouteScheduleSection({
   const index = useHeadwayIndex()
   const { t } = useTranslations(lang)
 
-  const dayType = React.useMemo(() => {
+  const band = React.useMemo(() => {
     if (!index) return null
     const resolved = resolveVariantKey(index.variants, variantKey)
     if (!resolved) return null
     const schedule = index.variants[resolved]
     if (!schedule) return null
     // The button stays visible whenever any day has timetable data, but
-    // the label names the day the dialog will actually open on (mirroring
+    // the label names the band the dialog will actually open on (mirroring
     // FullTimetable's default tab) instead of always claiming today.
-    const available = daysWithData(schedule, null)
-    if (available.length === 0) return null
+    const bands = buildTimetableBands(schedule, null)
+    if (bands.length === 0) return null
     const today = getDayType(new Date(), index.holidays)
-    return available.includes(today) ? today : (available[0] ?? 'weekday')
+    return bands.find((entry) => entry.days.includes(today)) ?? bands[0]!
   }, [index, variantKey])
 
-  if (!dayType) {
+  if (!band) {
     // In the control bar the timetable holds a fixed 1-share slot, so a
     // missing timetable renders as a disabled placeholder instead of null:
     // vanishing would stretch the save button and shift the row every time
@@ -124,7 +117,7 @@ export function RouteScheduleSection({
             <CalendarDays className="text-on-surface-variant h-4 w-4 shrink-0" aria-hidden />
             {t('kmb.scheduleTitle')}
             <span className="text-on-surface-variant m3-label-md font-normal">
-              {t(DAY_LABEL_KEYS[dayType])}
+              <BandLabel band={band} lang={lang} />
             </span>
             <ChevronRight
               className="text-on-surface-variant ml-auto h-4 w-4 shrink-0"
@@ -140,7 +133,7 @@ export function RouteScheduleSection({
               {t('kmb.scheduleFullTitle')}
             </DialogTitle>
             <DialogDescription className="text-on-surface-variant m3-body-md">
-              {t('kmb.scheduleTitle')} · {t(DAY_LABEL_KEYS[dayType])}
+              {t('kmb.scheduleTitle')} · <BandLabel band={band} lang={lang} />
             </DialogDescription>
           </DialogHeader>
           <FullTimetable baseKey={variantKey} lang={lang} />

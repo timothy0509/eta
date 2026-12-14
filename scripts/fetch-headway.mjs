@@ -122,6 +122,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import {
+  classifyDays,
+  copySundayToHoliday,
+  DAY_TYPES,
+  expandFoldedWeekdays,
+} from './headway-days.mjs'
+
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const GTFS_BASE = process.env.TD_HEADWAY_BASE_URL || 'https://static.data.gov.hk/td/pt-headway-en'
 const GTFS_URL = process.env.TD_HEADWAY_GTFS_URL || `${GTFS_BASE}/gtfs.zip`
@@ -164,18 +171,6 @@ const AGENCY_TO_CO = {
   NLB: 'nlb',
   LRTFEEDER: 'lrtfeeder',
 }
-
-const DAY_TYPES = [
-  'monday',
-  'tuesday',
-  'wednesday',
-  'thursday',
-  'friday',
-  'saturday',
-  'sunday',
-  'holiday',
-]
-const WEEKDAY_DAYS = DAY_TYPES.slice(0, 5)
 
 /**
  * Collect jointly operated route numbers from routes.txt agency_ids like
@@ -395,11 +390,6 @@ async function loadGtfs() {
   }
   log('unzip not found, fetching individual .txt files')
   return loadViaIndividualFiles()
-}
-
-/** Expand a calendar.txt weekday bitmask into per-day lookup keys. */
-function classifyDays(cal) {
-  return DAY_TYPES.slice(0, 7).filter((day) => cal[day])
 }
 
 /** Sort windows and merge overlapping/touching ones with equal headway. */
@@ -1234,13 +1224,13 @@ function buildSnapshot(files, appStops) {
       if (first !== undefined && last !== undefined) span[day] = [toHHMM(first), toHHMM(last)]
     }
     // Holiday service runs to Sunday timings: copy sunday when holiday is empty.
-    if (!span.holiday && span.sunday) span.holiday = [...span.sunday]
+    copySundayToHoliday(span)
     const headway = {}
     for (const day of DAY_TYPES) {
       const list = v.windows[day]
       if (list && list.length > 0) headway[day] = mergeWindows(list)
     }
-    if (headway.sunday && !headway.holiday) headway.holiday = headway.sunday.map((w) => [...w])
+    copySundayToHoliday(headway)
     for (const list of Object.values(headway)) totalWindows += list.length
     if (Object.keys(span).length === 0 && Object.keys(headway).length === 0) continue
     const entry = { src: [...v.src].sort(), span }
@@ -1257,7 +1247,7 @@ function buildSnapshot(files, appStops) {
       const set = v.fixed[day]
       if (set && set.size > 0) departures[day] = [...set].sort((a, b) => a - b)
     }
-    if (!departures.holiday && departures.sunday) departures.holiday = [...departures.sunday]
+    copySundayToHoliday(departures)
     // Holiday departures never render alongside holiday frequency windows
     // (the lookup prefers windows), so drop the dead table.
     if (headway.holiday) delete departures.holiday
@@ -1292,7 +1282,7 @@ function buildSnapshot(files, appStops) {
           if (list.length === 0) continue
           depDays[day] = list.sort((a, b) => a - b)
         }
-        if (!depDays.holiday && depDays.sunday) depDays.holiday = [...depDays.sunday]
+        copySundayToHoliday(depDays)
         if (Object.keys(depDays).length > 0) {
           special.push({ src: rid, origin, departures: depDays })
         }
@@ -1369,7 +1359,7 @@ function buildSnapshot(files, appStops) {
               const set = perSrc.days[day]
               if (set && set.size > 0) table[day] = [...set].sort((a, b) => a - b)
             }
-            if (!table.holiday && table.sunday) table.holiday = [...table.sunday]
+            copySundayToHoliday(table)
             // As above: no per-src holiday table alongside holiday windows.
             if (headway.holiday) delete table.holiday
             if (Object.keys(table).length > 0) {
@@ -1540,16 +1530,6 @@ function buildSnapshot(files, appStops) {
     fares: fares.variants,
     jointRoutes: buildJointRoutes(routes),
   }
-}
-
-/** Expand a legacy folded `weekday` table to the five per-day keys. */
-function expandFoldedWeekdays(table) {
-  if (!table || table.weekday === undefined) return table
-  const out = { ...table }
-  for (const day of WEEKDAY_DAYS) {
-    if (out[day] === undefined) out[day] = table.weekday
-  }
-  return out
 }
 
 function expandSampleVariant(variant) {

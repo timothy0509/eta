@@ -106,8 +106,10 @@ export function TimetableTable({
   const specials = resolved.specials
   const departureGroups = resolved.departureGroups
   const span = resolved.span
-  // Only highlight when the day has its own frequency table. Days with no
-  // table resolve to null windows, so they never claim the current time.
+  // Only highlight when the day resolves its own frequency table. Days with
+  // no table resolve to null windows and never claim the current time; a
+  // legacy folded weekday table does highlight, correctly, since it
+  // describes the same service on every weekday.
   const hasExactTable = resolved.windows !== null
   const nowDate = now ?? new Date(tick)
   const activeIdx =

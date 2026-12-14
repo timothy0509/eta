@@ -72,13 +72,14 @@ export function resolveVariantKey(
   return variants[fallback] ? fallback : null
 }
 
-const LEGACY_WEEKDAYS: readonly LegacyDayType[] = [
+/** Weekday keys that may read a legacy folded `weekday` table. */
+const LEGACY_WEEKDAYS = new Set<LegacyDayType>([
   'monday',
   'tuesday',
   'wednesday',
   'thursday',
   'friday',
-]
+])
 
 /**
  * Exact day lookup, with one compatibility exception: snapshots made before
@@ -93,7 +94,7 @@ function pickDayTable<T>(
   if (!table) return null
   const exact = table[day]
   if (exact !== undefined) return exact
-  if (LEGACY_WEEKDAYS.includes(day)) {
+  if (LEGACY_WEEKDAYS.has(day)) {
     const folded = table.weekday
     return folded !== undefined ? folded : null
   }

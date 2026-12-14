@@ -70,7 +70,7 @@ lib/data/            # Static MTR and LRT station lists
 lib/env.ts           # NEXT_PUBLIC_SITE_URL with fallback to https://eta.hkjc.uk
 ```
 
-Tests live next to source as `*.test.ts`, matched by `**/*.{test,spec}.{ts,tsx}` in `vitest.config.mts`. Coverage includes `lib/**` and `app/**`.
+Tests live next to source as `*.test.ts` (or `*.test.mjs` for plain-JS build scripts), matched by `**/*.{test,spec}.{ts,tsx,mjs}` in `vitest.config.mts`. Coverage includes `lib/**` and `app/**`.
 
 ## Conventions
 

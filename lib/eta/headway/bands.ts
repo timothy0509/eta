@@ -14,7 +14,6 @@ export const ALL_DAYS: DayType[] = [
 ]
 
 export const WEEKDAYS: DayType[] = ALL_DAYS.slice(0, 5)
-const CALENDAR_DAYS: DayType[] = ALL_DAYS.slice(0, 7)
 
 export const DAY_LABEL_KEYS: Record<DayType, string> = {
   monday: 'kmb.scheduleMonday',
@@ -92,7 +91,9 @@ export function buildTimetableBands(
  */
 export function bandLabelKey(band: TimetableBand): string | null {
   const days = new Set(band.days)
-  if (CALENDAR_DAYS.every((day) => days.has(day))) return 'kmb.scheduleEveryDay'
+  // "Every day" must cover holidays too: a Mon-Sun band with its own holiday
+  // timetable falls through to the joined day list instead.
+  if (ALL_DAYS.every((day) => days.has(day))) return 'kmb.scheduleEveryDay'
   if (band.days.length === WEEKDAYS.length && WEEKDAYS.every((day) => days.has(day))) {
     return 'kmb.scheduleWeekday'
   }

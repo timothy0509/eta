@@ -17,6 +17,18 @@ describe('buildTimetableBands', () => {
     expect(bandLabelKey(bands[0]!)).toBe('kmb.scheduleEveryDay')
   })
 
+  it('does not call a Mon-Sun band "every day" when holidays differ', () => {
+    const schedule = sameAllDays(10)
+    schedule.headway!.holiday = [[400, 1300, 15]]
+    const bands = buildTimetableBands(schedule)
+    expect(bands.map((band) => band.days)).toEqual([
+      ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
+      ['holiday'],
+    ])
+    expect(bandLabelKey(bands[0]!)).toBeNull()
+    expect(bandLabelKey(bands[1]!)).toBe('kmb.scheduleHoliday')
+  })
+
   it('splits weekdays, Saturday and Sunday/holiday into three bands', () => {
     const schedule: VariantSchedule = {
       src: ['1001'],

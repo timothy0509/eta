@@ -1,6 +1,19 @@
 /** Scheduled headway index types (built artefacts from scripts/fetch-headway.mjs). */
 
-export type DayType = 'weekday' | 'saturday' | 'sunday' | 'holiday'
+/**
+ * Per-calendar-day timetable key. Bands group days with identical
+ * frequencies, so the UI shows only the timetables that actually differ.
+ * `holiday` wins over the calendar day on listed dates.
+ */
+export type DayType =
+  'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday' | 'holiday'
+
+/**
+ * Readable day key. Older snapshots folded Monday to Friday into `weekday`;
+ * the lookup falls back to that table when a per-day key is absent, so old
+ * cached files and hand-written fixtures keep working.
+ */
+export type LegacyDayType = DayType | 'weekday'
 
 /** [startMin, endMin, headwayMin], minutes since midnight, half-open [start, end). */
 export type HeadwayWindow = [startMin: number, endMin: number, headwayMin: number]
@@ -10,15 +23,15 @@ export type SpanRange = [startHhmm: string, endHhmm: string]
 
 export interface VariantSchedule {
   src: string[]
-  span: Partial<Record<DayType, SpanRange>>
+  span: Partial<Record<LegacyDayType, SpanRange>>
   /** Optional: span-only entries (peak-only routes) have no frequency windows. */
-  headway?: Partial<Record<DayType, HeadwayWindow[]>>
+  headway?: Partial<Record<LegacyDayType, HeadwayWindow[]>>
   /**
    * Optional: fixed first-stop departures in minutes since midnight (may
    * exceed 1440 for after-midnight trips), for days with trips but no
    * frequency windows.
    */
-  departures?: Partial<Record<DayType, number[]>>
+  departures?: Partial<Record<LegacyDayType, number[]>>
   /**
    * Optional: fixed trips from one TD route for days WITH frequency
    * windows (extras the frequency table misses, e.g. short workings from
@@ -50,13 +63,13 @@ export interface VariantSchedule {
 export interface SpecialDepartures {
   src: string
   origin: string
-  departures: Partial<Record<DayType, number[]>>
+  departures: Partial<Record<LegacyDayType, number[]>>
 }
 
 /** Per-src fixed departures for windowless days, with origin label. */
 export interface SrcDepartures {
   origin: string
-  departures: Partial<Record<DayType, number[]>>
+  departures: Partial<Record<LegacyDayType, number[]>>
 }
 
 export interface HeadwayIndex {

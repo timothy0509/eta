@@ -286,9 +286,22 @@ const kmb: Record<string, TranslationEntry> = {
     sc: '时间表数据：{date}',
   },
   scheduleWeekday: { en: 'Weekdays', tc: '平日', sc: '平日' },
+  scheduleMonday: { en: 'Mondays', tc: '星期一', sc: '星期一' },
+  scheduleTuesday: { en: 'Tuesdays', tc: '星期二', sc: '星期二' },
+  scheduleWednesday: { en: 'Wednesdays', tc: '星期三', sc: '星期三' },
+  scheduleThursday: { en: 'Thursdays', tc: '星期四', sc: '星期四' },
+  scheduleFriday: { en: 'Fridays', tc: '星期五', sc: '星期五' },
   scheduleSaturday: { en: 'Saturdays', tc: '星期六', sc: '星期六' },
   scheduleSunday: { en: 'Sundays', tc: '星期日', sc: '星期日' },
   scheduleHoliday: { en: 'Holidays', tc: '假日', sc: '假日' },
+  scheduleSundayHoliday: {
+    en: 'Sundays & holidays',
+    tc: '星期日及假日',
+    sc: '星期日及假日',
+  },
+  scheduleEveryDay: { en: 'Every day', tc: '每日', sc: '每日' },
+  scheduleWeekend: { en: 'Weekend', tc: '週末', sc: '周末' },
+  scheduleDaySeparator: { en: ', ', tc: '、', sc: '、' },
 }
 
 const mtr: Record<string, TranslationEntry> = {

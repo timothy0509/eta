@@ -1,7 +1,26 @@
-import type { DayType, HeadwayIndex, HeadwayWindow, VariantSchedule } from '@/lib/eta/headway/types'
+import type {
+  DayType,
+  HeadwayIndex,
+  HeadwayWindow,
+  LegacyDayType,
+  VariantSchedule,
+} from '@/lib/eta/headway/types'
 
 function isDayTypeKey(key: string): key is DayType {
-  return key === 'weekday' || key === 'saturday' || key === 'sunday' || key === 'holiday'
+  return (
+    key === 'monday' ||
+    key === 'tuesday' ||
+    key === 'wednesday' ||
+    key === 'thursday' ||
+    key === 'friday' ||
+    key === 'saturday' ||
+    key === 'sunday' ||
+    key === 'holiday'
+  )
+}
+
+function isDayTableKey(key: string): key is LegacyDayType {
+  return key === 'weekday' || isDayTypeKey(key)
 }
 
 function isWindow(value: unknown): value is HeadwayWindow {
@@ -15,7 +34,7 @@ function isWindow(value: unknown): value is HeadwayWindow {
 function isDeparturesTable(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (!isDayTypeKey(key)) return false
+    if (!isDayTableKey(key)) return false
     if (
       !Array.isArray(entry) ||
       !entry.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 2880)
@@ -74,14 +93,14 @@ function isVariantSchedule(value: unknown): value is VariantSchedule {
     }
   }
   for (const [key, entry] of Object.entries(span as Record<string, unknown>)) {
-    if (!isDayTypeKey(key)) return false
+    if (!isDayTableKey(key)) return false
     if (!Array.isArray(entry) || entry.length !== 2 || !entry.every((s) => typeof s === 'string')) {
       return false
     }
   }
   if (headway !== undefined) {
     for (const [key, entry] of Object.entries(headway as Record<string, unknown>)) {
-      if (!isDayTypeKey(key)) return false
+      if (!isDayTableKey(key)) return false
       if (!Array.isArray(entry) || !entry.every(isWindow)) return false
     }
   }
@@ -117,11 +136,11 @@ let resolvedCache: HeadwayIndex | null | undefined
 let inflight: Promise<HeadwayIndex | null> | undefined
 
 /**
- * Snapshot URL version. Bump when the variant key shape changes so clients
- * that cached the old file with force-cache fetch the new one instead of
- * serving mismatched keys for a day. Key shape v3 is the LWB split.
+ * Snapshot URL version. Bump when the data shape changes so clients that
+ * cached the old file with force-cache fetch the new one. v3 folded Mon-Fri
+ * into `weekday`; v4 carries each calendar day separately.
  */
-const HEADWAY_SNAPSHOT_VERSION = 3
+const HEADWAY_SNAPSHOT_VERSION = 4
 const HEADWAY_SNAPSHOT_URL = `/headway/headway.json?v=${HEADWAY_SNAPSHOT_VERSION}`
 
 /**

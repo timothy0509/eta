@@ -2,6 +2,7 @@ import type {
   DayType,
   HeadwayIndex,
   HeadwayWindow,
+  LegacyDayType,
   ScheduledFallback,
   SpanRange,
   SpecialDayDepartures,
@@ -18,16 +19,21 @@ export function toLocalDateKey(date: Date): string {
 }
 
 /**
- * Classify a date into a day type. A match on the local YYYY-MM-DD in the
- * holiday list wins; otherwise Saturday -> saturday, Sunday -> sunday,
- * anything else -> weekday.
+ * Classify a date into a per-calendar-day type. A match on the local
+ * YYYY-MM-DD in the holiday list wins; otherwise the calendar day maps to
+ * itself (Monday -> monday, ..., Saturday -> saturday, Sunday -> sunday).
+ * Frequency bands group days with identical timetables on top of this.
  */
 export function getDayType(date: Date, holidays: string[]): DayType {
   if (holidays.includes(toLocalDateKey(date))) return 'holiday'
   const day = date.getDay()
   if (day === 6) return 'saturday'
   if (day === 0) return 'sunday'
-  return 'weekday'
+  if (day === 1) return 'monday'
+  if (day === 2) return 'tuesday'
+  if (day === 3) return 'wednesday'
+  if (day === 4) return 'thursday'
+  return 'friday'
 }
 
 function splitBaseKey(baseKey: string): { prefix: string; serviceType: string } | null {
@@ -66,18 +72,33 @@ export function resolveVariantKey(
   return variants[fallback] ? fallback : null
 }
 
+/** Weekday keys that may read a legacy folded `weekday` table. */
+const LEGACY_WEEKDAYS = new Set<LegacyDayType>([
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+])
+
 /**
- * Exact day-type lookup with no weekday fallback. Frequency windows only
- * exist on the days their trips run, so borrowing another day's table
- * would show buses that never come.
+ * Exact day lookup, with one compatibility exception: snapshots made before
+ * per-day data folded Monday to Friday into a single `weekday` table. Read
+ * that table for those days only when the day's own key is absent. Other
+ * days never borrow a table, so Saturday cannot show weekday buses.
  */
-function pickExactDayTable<T>(
-  table: Partial<Record<DayType, T>> | undefined,
-  dayType: DayType
+function pickDayTable<T>(
+  table: Partial<Record<LegacyDayType, T>> | undefined,
+  day: LegacyDayType
 ): T | null {
   if (!table) return null
-  const exact = table[dayType]
-  return exact !== undefined ? exact : null
+  const exact = table[day]
+  if (exact !== undefined) return exact
+  if (LEGACY_WEEKDAYS.has(day)) {
+    const folded = table.weekday
+    return folded !== undefined ? folded : null
+  }
+  return null
 }
 
 function hhmmToDisplay(hhmm: string): string | null {
@@ -155,14 +176,14 @@ function distinctHeadwayRange(windows: HeadwayWindow[]): [number, number] | null
  */
 export function specialsForDay(
   schedule: VariantSchedule,
-  dayType: DayType,
+  dayType: LegacyDayType,
   servingSrc?: Set<string> | null
 ): SpecialDayDepartures[] | null {
   if (!schedule.special || schedule.special.length === 0) return null
   const out: SpecialDayDepartures[] = []
   for (const entry of schedule.special) {
     if (servingSrc && !servingSrc.has(entry.src)) continue
-    const list = entry.departures[dayType]
+    const list = pickDayTable(entry.departures, dayType)
     if (!list || list.length === 0) continue
     out.push({ origin: entry.origin, departures: [...list] })
   }
@@ -178,7 +199,7 @@ export function specialsForDay(
  */
 export function departureGroupsForDay(
   schedule: VariantSchedule,
-  dayType: DayType,
+  dayType: LegacyDayType,
   servingSrc?: Set<string> | null
 ): SpecialDayDepartures[] | null {
   const out: SpecialDayDepartures[] = []
@@ -192,7 +213,7 @@ export function departureGroupsForDay(
       if (rid === undefined) continue
       if (servingSrc && !servingSrc.has(rid)) continue
       const entry = schedule.depBySrc[String(idx)]
-      const list = entry?.departures[dayType]
+      const list = pickDayTable(entry?.departures, dayType)
       if (!list || list.length === 0) continue
       out.push({ origin: entry?.origin ?? '', departures: [...list] })
     }
@@ -201,7 +222,7 @@ export function departureGroupsForDay(
     const seenOrigins = new Set(out.map((g) => g.origin))
     for (const entry of schedule.special) {
       if (servingSrc && !servingSrc.has(entry.src)) continue
-      const list = entry.departures[dayType]
+      const list = pickDayTable(entry.departures, dayType)
       if (!list || list.length === 0) continue
       if (seenOrigins.has(entry.origin)) continue
       seenOrigins.add(entry.origin)
@@ -230,7 +251,7 @@ function minToHhmm(mins: number): string {
 export function scheduleForStop(
   schedule: VariantSchedule,
   stopId: string | null | undefined,
-  dayType: DayType
+  dayType: LegacyDayType
 ): {
   windows: HeadwayWindow[] | null
   departures: number[] | null
@@ -238,9 +259,9 @@ export function scheduleForStop(
   departureGroups: SpecialDayDepartures[] | null
   span: SpanRange | null | undefined
 } {
-  const spanEntry = pickExactDayTable(schedule.span, dayType)
-  const variantWindows = pickExactDayTable(schedule.headway, dayType)
-  const variantDepartures = pickExactDayTable(schedule.departures, dayType)
+  const spanEntry = pickDayTable(schedule.span, dayType)
+  const variantWindows = pickDayTable(schedule.headway, dayType)
+  const variantDepartures = pickDayTable(schedule.departures, dayType)
   const cov = stopId ? schedule.stopCov?.[stopId.trim()] : undefined
   if (!cov || cov.length === 0) {
     const groups = departureGroupsForDay(schedule, dayType)
@@ -265,15 +286,15 @@ export function scheduleForStop(
   // Fixed departures from serving non-frequency routes: window-day
   // specials plus windowless-day per-src tables, exact day only.
   const fixed: number[] = []
-  const pushFixed = (list: number[] | undefined) => {
+  const pushFixed = (list: number[] | null) => {
     if (list) for (const dep of list) fixed.push(dep)
   }
   for (const rid of serving) {
     if (freqSet.has(srcIdx.get(rid) ?? -1)) continue
     const special = schedule.special?.find((entry) => entry.src === rid)
-    pushFixed(special?.departures[dayType])
+    pushFixed(pickDayTable(special?.departures, dayType))
     const table = schedule.depBySrc?.[String(srcIdx.get(rid))]
-    pushFixed(table?.departures[dayType])
+    pushFixed(pickDayTable(table?.departures, dayType))
   }
   fixed.sort((a, b) => a - b)
   if (windows) {

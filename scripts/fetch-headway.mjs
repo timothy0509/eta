@@ -24,14 +24,14 @@
  *     "variants": {
  *       "<co>|<ROUTE>|<bound>|<serviceType>": {
  *         "src": ["<td_route_id>"],
- *         "span": { "weekday": ["HHMM","HHMM"], ... },
- *         "headway": { "weekday": [[startMin,endMin,headwayMin],...], ... },
- *         "departures": { "weekday": [depMin,...], ... },
+ *         "span": { "monday": ["HHMM","HHMM"], ... },
+ *         "headway": { "monday": [[startMin,endMin,headwayMin],...], ... },
+ *         "departures": { "monday": [depMin,...], ... },
  *         "special": [{ "src": "<td_route_id>", "origin": "<first stop>",
- *                        "departures": { "weekday": [depMin,...], ... } }, ...],
+ *                        "departures": { "monday": [depMin,...], ... } }, ...],
  *         "freqSrc": [<src index into "src">, ...],
  *         "depBySrc": { "<src index>": { "origin": "<first stop>",
- *                        "departures": { "weekday": [depMin,...], ... } }, ... },
+ *                        "departures": { "monday": [depMin,...], ... } }, ... },
  *         "stopCov": { "<app stop id>": [<src index>, ...], ... }
  *       } },
  *     "holidays": ["YYYY-MM-DD", ...] }
@@ -93,11 +93,13 @@
  *   TD and app bound conventions can disagree on specials, so matching
  *   spans every bound and the app bound wins in emitted keys.
  *   The lookup MUST fall back to serviceType "1" when an exact key misses.
- * - Day types fold the calendar.txt weekday bitmasks: any Mon-Fri bit feeds
- *   "weekday", Saturday feeds "saturday", Sunday feeds "sunday". Services that
- *   span several day types (e.g. Mon-Sat, daily) contribute their windows to
- *   each. "holiday" copies the variant's "sunday" windows (holiday service runs
- *   to Sunday timings). The holidays array holds every distinct
+ * - Day keys follow the calendar.txt weekday bitmasks individually: Monday
+ *   feeds "monday", Tuesday "tuesday", and so on through "sunday". Services
+ *   that run on several days contribute their windows to each, so routes with
+ *   different weekday timetables keep them separate. The app groups days with
+ *   identical timetables into display bands. "holiday" copies the variant's
+ *   "sunday" windows (holiday service runs to Sunday timings), so it folds into
+ *   the Sunday band. The holidays array holds every distinct
  *   calendar_dates.txt exception_type 1 date as YYYY-MM-DD.
  * - Times are minutes-since-midnight ints (values past 1440 mean after
  *   midnight); headway_secs/60 is rounded to whole minutes. Windows are
@@ -119,6 +121,13 @@ import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import {
+  classifyDays,
+  copySundayToHoliday,
+  DAY_TYPES,
+  expandFoldedWeekdays,
+} from './headway-days.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const GTFS_BASE = process.env.TD_HEADWAY_BASE_URL || 'https://static.data.gov.hk/td/pt-headway-en'
@@ -162,8 +171,6 @@ const AGENCY_TO_CO = {
   NLB: 'nlb',
   LRTFEEDER: 'lrtfeeder',
 }
-
-const DAY_TYPES = ['weekday', 'saturday', 'sunday', 'holiday']
 
 /**
  * Collect jointly operated route numbers from routes.txt agency_ids like
@@ -383,17 +390,6 @@ async function loadGtfs() {
   }
   log('unzip not found, fetching individual .txt files')
   return loadViaIndividualFiles()
-}
-
-/** Fold a calendar.txt weekday bitmask into lookup day types. */
-function classifyDays(cal) {
-  const days = []
-  if (cal.monday || cal.tuesday || cal.wednesday || cal.thursday || cal.friday) {
-    days.push('weekday')
-  }
-  if (cal.saturday) days.push('saturday')
-  if (cal.sunday) days.push('sunday')
-  return days
 }
 
 /** Sort windows and merge overlapping/touching ones with equal headway. */
@@ -1228,13 +1224,13 @@ function buildSnapshot(files, appStops) {
       if (first !== undefined && last !== undefined) span[day] = [toHHMM(first), toHHMM(last)]
     }
     // Holiday service runs to Sunday timings: copy sunday when holiday is empty.
-    if (!span.holiday && span.sunday) span.holiday = [...span.sunday]
+    copySundayToHoliday(span)
     const headway = {}
     for (const day of DAY_TYPES) {
       const list = v.windows[day]
       if (list && list.length > 0) headway[day] = mergeWindows(list)
     }
-    if (headway.sunday && !headway.holiday) headway.holiday = headway.sunday.map((w) => [...w])
+    copySundayToHoliday(headway)
     for (const list of Object.values(headway)) totalWindows += list.length
     if (Object.keys(span).length === 0 && Object.keys(headway).length === 0) continue
     const entry = { src: [...v.src].sort(), span }
@@ -1251,7 +1247,7 @@ function buildSnapshot(files, appStops) {
       const set = v.fixed[day]
       if (set && set.size > 0) departures[day] = [...set].sort((a, b) => a - b)
     }
-    if (!departures.holiday && departures.sunday) departures.holiday = [...departures.sunday]
+    copySundayToHoliday(departures)
     // Holiday departures never render alongside holiday frequency windows
     // (the lookup prefers windows), so drop the dead table.
     if (headway.holiday) delete departures.holiday
@@ -1286,7 +1282,7 @@ function buildSnapshot(files, appStops) {
           if (list.length === 0) continue
           depDays[day] = list.sort((a, b) => a - b)
         }
-        if (!depDays.holiday && depDays.sunday) depDays.holiday = [...depDays.sunday]
+        copySundayToHoliday(depDays)
         if (Object.keys(depDays).length > 0) {
           special.push({ src: rid, origin, departures: depDays })
         }
@@ -1363,7 +1359,7 @@ function buildSnapshot(files, appStops) {
               const set = perSrc.days[day]
               if (set && set.size > 0) table[day] = [...set].sort((a, b) => a - b)
             }
-            if (!table.holiday && table.sunday) table.holiday = [...table.sunday]
+            copySundayToHoliday(table)
             // As above: no per-src holiday table alongside holiday windows.
             if (headway.holiday) delete table.holiday
             if (Object.keys(table).length > 0) {
@@ -1536,9 +1532,23 @@ function buildSnapshot(files, appStops) {
   }
 }
 
+function expandSampleVariant(variant) {
+  const out = { ...variant, span: expandFoldedWeekdays(variant.span) }
+  for (const key of ['headway', 'departures']) {
+    if (out[key]) out[key] = expandFoldedWeekdays(out[key])
+  }
+  if (variant.special) {
+    out.special = variant.special.map((entry) => ({
+      ...entry,
+      departures: expandFoldedWeekdays(entry.departures),
+    }))
+  }
+  return out
+}
+
 /** Offline fallback: hand-written sample covering KMB route 1, both bounds. */
 function buildSample() {
-  const variants = {
+  const sampleVariants = {
     'kmb|1|O|1': {
       src: ['1001'],
       span: {
@@ -1634,6 +1644,9 @@ function buildSample() {
   const totalWindows = Object.values(variants).reduce(
     (sum, v) => sum + Object.values(v.headway).reduce((n, list) => n + list.length, 0),
     0
+  )
+  const variants = Object.fromEntries(
+    Object.entries(sampleVariants).map(([key, variant]) => [key, expandSampleVariant(variant)])
   )
   return {
     variants,

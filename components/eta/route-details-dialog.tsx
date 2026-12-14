@@ -14,13 +14,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { bandLabelKey, buildTimetableBands, DAY_LABEL_KEYS } from '@/lib/eta/headway/bands'
+import type { TimetableBand } from '@/lib/eta/headway/bands'
 import {
   getDayType,
   activeHeadwayIndex,
   resolveVariantKey,
   scheduleForStop,
 } from '@/lib/eta/headway/lookup'
-import type { DayType, SpecialDayDepartures, VariantSchedule } from '@/lib/eta/headway/types'
+import type { LegacyDayType, SpecialDayDepartures, VariantSchedule } from '@/lib/eta/headway/types'
 import { useHeadwayIndex } from '@/lib/eta/headway/use-headway-schedule'
 import { useTranslations } from '@/lib/eta/i18n'
 import { getOperatorColor } from '@/lib/eta/operator-colors'
@@ -49,15 +51,6 @@ export type RouteDetailsDialogProps = {
   lang: UiLanguage
 }
 
-const DAY_ORDER: DayType[] = ['weekday', 'saturday', 'sunday', 'holiday']
-
-const DAY_LABEL_KEYS: Record<DayType, string> = {
-  weekday: 'kmb.scheduleWeekday',
-  saturday: 'kmb.scheduleSaturday',
-  sunday: 'kmb.scheduleSunday',
-  holiday: 'kmb.scheduleHoliday',
-}
-
 /** "HHMM" span endpoint to HH:MM display. Falls back to the raw string. */
 export function spanHhmmToDisplay(hhmm: string): string {
   const normalized = hhmm.trim()
@@ -68,17 +61,12 @@ export function spanHhmmToDisplay(hhmm: string): string {
   return normalized
 }
 
-export function daysWithData(schedule: VariantSchedule, stopId?: string | null): DayType[] {
-  return DAY_ORDER.filter((day) => {
-    const resolved = scheduleForStop(schedule, stopId ?? null, day)
-    return (
-      (resolved.windows?.length ?? 0) > 0 ||
-      (resolved.departures?.length ?? 0) > 0 ||
-      (resolved.specials?.length ?? 0) > 0 ||
-      (resolved.departureGroups?.length ?? 0) > 0 ||
-      resolved.span !== undefined
-    )
-  })
+/** Name of a timetable band: a conventional label or a list of its days. */
+export function BandLabel({ band, lang }: { band: TimetableBand; lang: UiLanguage }) {
+  const { t } = useTranslations(lang)
+  const key = bandLabelKey(band)
+  if (key) return <>{t(key)}</>
+  return <>{band.days.map((day) => t(DAY_LABEL_KEYS[day])).join(t('kmb.scheduleDaySeparator'))}</>
 }
 
 /**
@@ -98,7 +86,7 @@ export function TimetableTable({
   detail,
 }: {
   schedule: VariantSchedule
-  dayType: DayType
+  dayType: LegacyDayType
   lang: UiLanguage
   isToday?: boolean
   /** Test override for the live clock; omit in normal use. */
@@ -118,9 +106,11 @@ export function TimetableTable({
   const specials = resolved.specials
   const departureGroups = resolved.departureGroups
   const span = resolved.span
-  // Weekday fallback windows do not describe today's service, so only
-  // highlight when the day-type table exists for today.
-  const hasExactTable = resolved.windows !== null && schedule.headway?.[dayType] !== undefined
+  // Only highlight when the day resolves its own frequency table. Days with
+  // no table resolve to null windows and never claim the current time; a
+  // legacy folded weekday table does highlight, correctly, since it
+  // describes the same service on every weekday.
+  const hasExactTable = resolved.windows !== null
   const nowDate = now ?? new Date(tick)
   const activeIdx =
     isToday && hasExactTable
@@ -363,7 +353,7 @@ export function FullTimetable({
 }) {
   const index = useHeadwayIndex()
   const { t, tWithParams } = useTranslations(lang)
-  const [tab, setTab] = React.useState<DayType | null>(null)
+  const [tab, setTab] = React.useState<TimetableBand['id'] | null>(null)
 
   const schedule = React.useMemo(() => {
     if (!index) return null
@@ -372,6 +362,11 @@ export function FullTimetable({
     return index.variants[resolved] ?? null
   }, [index, baseKey])
 
+  const bands = React.useMemo(
+    () => (schedule ? buildTimetableBands(schedule, stopId) : []),
+    [schedule, stopId]
+  )
+
   if (!index || !schedule) {
     if (index && !schedule) {
       return <div className="text-on-surface-variant m3-body-md">{t('kmb.scheduleNoData')}</div>
@@ -379,17 +374,14 @@ export function FullTimetable({
     return <div className="bg-surface-container-high ui-shimmer h-24 rounded-xl" aria-hidden />
   }
 
-  const available = daysWithData(schedule, stopId)
-  if (available.length === 0) {
+  if (bands.length === 0) {
     return <div className="text-on-surface-variant m3-body-md">{t('kmb.scheduleNoData')}</div>
   }
   const today = getDayType(new Date(), index.holidays)
   const active =
-    tab && available.includes(tab)
-      ? tab
-      : available.includes(today)
-        ? today
-        : (available[0] ?? 'weekday')
+    bands.find((band) => band.id === tab) ??
+    bands.find((band) => band.days.includes(today)) ??
+    bands[0]!
 
   return (
     <div className="min-w-0 space-y-3">
@@ -398,24 +390,26 @@ export function FullTimetable({
         role="group"
         aria-label={t('kmb.scheduleFullTitle')}
       >
-        {available.map((day) => (
+        {bands.map((band) => (
           <button
-            key={day}
+            key={band.id}
             type="button"
-            aria-pressed={active === day}
+            aria-pressed={active.id === band.id}
             onClick={(e) => {
               e.stopPropagation()
-              setTab(day)
+              setTab(band.id)
             }}
             className={cn(
               'ui-press inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none',
-              active === day
+              active.id === band.id
                 ? 'bg-surface-container-lowest text-on-surface shadow-sm'
                 : 'text-on-surface-variant hover:text-on-surface'
             )}
           >
-            <span className="m3-label-lg">{t(DAY_LABEL_KEYS[day])}</span>
-            {day === today ? (
+            <span className="m3-label-lg">
+              <BandLabel band={band} lang={lang} />
+            </span>
+            {band.days.includes(today) ? (
               <span className="bg-primary-container text-on-primary-container m3-label-sm rounded-full px-1.5 py-px">
                 {t('kmb.scheduleToday')}
               </span>
@@ -425,9 +419,9 @@ export function FullTimetable({
       </div>
       <TimetableTable
         schedule={schedule}
-        dayType={active}
+        dayType={active.representative}
         lang={lang}
-        isToday={active === today}
+        isToday={active.days.includes(today)}
         stopId={stopId}
       />
       <div className="text-on-surface-variant m3-label-sm">

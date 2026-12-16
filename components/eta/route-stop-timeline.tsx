@@ -33,7 +33,7 @@ export function SoonestEtaPill({
     return (
       <div className="bg-primary-container text-on-primary-container flex items-center gap-1.5 rounded-full px-3 py-1">
         <LivePulse />
-        <span className="m3-title-md">
+        <span className="m3-label-lg">
           <EtaValue key={display} value={display} />
         </span>
       </div>
@@ -41,7 +41,7 @@ export function SoonestEtaPill({
   }
 
   return (
-    <span className="text-on-surface font-tabular shrink-0 text-base font-semibold tracking-tight sm:text-xl">
+    <span className="text-on-surface font-tabular shrink-0 text-sm font-semibold tracking-tight">
       <EtaValue key={display} value={display} />
     </span>
   )

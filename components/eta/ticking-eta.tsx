@@ -169,7 +169,7 @@ export const TickingSoonestPill = React.memo(function TickingSoonestPill({
         )}
       >
         <LivePulse />
-        <span className="m3-title-md">
+        <span className="m3-label-lg">
           <EtaValue key={display} value={display} />
         </span>
       </span>
@@ -179,7 +179,7 @@ export const TickingSoonestPill = React.memo(function TickingSoonestPill({
   return (
     <span
       className={cn(
-        'text-on-surface font-tabular shrink-0 text-base font-semibold tracking-tight sm:text-xl',
+        'text-on-surface font-tabular shrink-0 text-sm font-semibold tracking-tight',
         className
       )}
     >

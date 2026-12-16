@@ -9,6 +9,7 @@ import {
   Download,
   Globe,
   Info,
+  ListOrdered,
   MapPin,
   Monitor,
   Moon,
@@ -25,7 +26,9 @@ import * as React from 'react'
 import { FadeIn } from '@/components/m3/motion'
 import { LANG_LABELS, useTranslations } from '@/lib/eta/i18n'
 import { idbClear } from '@/lib/eta/cache/idb'
+import { STOP_ORDER_COMPANIES } from '@/lib/eta/companies'
 import { getOperatorColor } from '@/lib/eta/operator-colors'
+import { formatOperatorLabel } from '@/lib/eta/operator-label'
 import {
   NEARBY_RADIUS_MAX_KM,
   NEARBY_RADIUS_MIN_KM,
@@ -161,6 +164,8 @@ export function SettingsView({ lang }: Props) {
   const setTimetableDetail = useAppStore((s) => s.setTimetableDetail)
   const jointRouteInfoOperator = useAppStore((s) => s.jointRouteInfoOperator)
   const setJointRouteInfoOperator = useAppStore((s) => s.setJointRouteInfoOperator)
+  const preferredStopCompany = useAppStore((s) => s.preferredStopCompany)
+  const setPreferredStopCompany = useAppStore((s) => s.setPreferredStopCompany)
   const resetPrefs = useAppStore((s) => s.resetPrefs)
   const favorites = useAppStore((s) => s.favorites)
   const recents = useAppStore((s) => s.recents)
@@ -350,6 +355,53 @@ export function SettingsView({ lang }: Props) {
                   style={{ backgroundColor: getOperatorColor(operator) }}
                 />
                 {operator === 'kmb' ? t('settings.routeInfoKmb') : t('settings.routeInfoCtb')}
+              </button>
+            )
+          })}
+        </div>
+      ),
+    },
+    {
+      id: 'settings-stop-order',
+      icon: ListOrdered,
+      label: t('settings.stopOrderTitle'),
+      desc: t('settings.stopOrderDesc'),
+      render: () => (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setPreferredStopCompany(null)}
+            aria-pressed={preferredStopCompany === null}
+            className={cn(
+              'm3-label-lg min-h-[44px] rounded-full px-5 py-2 shadow-sm transition-colors',
+              preferredStopCompany === null
+                ? 'bg-primary-container text-on-primary-container'
+                : 'bg-surface-container-high text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+            )}
+          >
+            {t('settings.stopOrderAll')}
+          </button>
+          {STOP_ORDER_COMPANIES.map((company) => {
+            const active = preferredStopCompany === company
+            return (
+              <button
+                key={company}
+                type="button"
+                onClick={() => setPreferredStopCompany(company)}
+                aria-pressed={active}
+                className={cn(
+                  'm3-label-lg flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2 shadow-sm transition-colors',
+                  active
+                    ? 'bg-primary-container text-on-primary-container'
+                    : 'bg-surface-container-high text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+                )}
+              >
+                <span
+                  aria-hidden
+                  className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/10"
+                  style={{ backgroundColor: getOperatorColor(company) }}
+                />
+                {formatOperatorLabel(company, lang)}
               </button>
             )
           })}

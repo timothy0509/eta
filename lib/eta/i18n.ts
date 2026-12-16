@@ -452,6 +452,13 @@ const settings: Record<string, TranslationEntry> = {
   },
   routeInfoKmb: { en: 'Prefer KMB', tc: '優先九巴', sc: '优先九巴' },
   routeInfoCtb: { en: 'Prefer Citybus', tc: '優先城巴', sc: '优先城巴' },
+  stopOrderTitle: { en: 'Stop order', tc: '車站排序', sc: '车站排序' },
+  stopOrderDesc: {
+    en: 'Show stops served by the selected company first in the stop list.',
+    tc: '在車站列表中優先顯示所選公司服務的車站。',
+    sc: '在车站列表中优先显示所选公司服务的车站。',
+  },
+  stopOrderAll: { en: 'No preference', tc: '不設優先', sc: '不设优先' },
   nearbyDesc: {
     en: 'Default search distance for the Nearby tab.',
     tc: '「附近」分頁的預設搜尋距離。',

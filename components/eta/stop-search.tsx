@@ -11,13 +11,13 @@ import {
   areCodesSequential,
   createStopSearchSession,
   formatCodeRange,
-  groupStopsByName,
   searchStopGroups,
   type StopGroup,
   type StopSearchDoc,
   type StopSearchSession,
   type StopSearchWorkerEvent,
 } from '@/lib/eta/stop-search-pipeline'
+import type { StopOrderCompany } from '@/lib/eta/companies'
 import { formatKmbStopSecondary, parseKmbStopNameCached } from '@/lib/eta/kmb-stop-name'
 import { useTranslations } from '@/lib/eta/i18n'
 import { pickLang } from '@/lib/eta/pick-lang'
@@ -43,8 +43,12 @@ type Props = {
   onSelectContains: (query: string) => void
   /** stopId -> distinct routes, built once per route-stop load in the pane. */
   stopRoutesById?: Map<string, StopRouteBadge[]>
+  /** stopId -> companies serving that stop, for company-first ordering. */
+  stopCompaniesById?: Map<string, StopOrderCompany[]>
   /** Settings operator for joint-route badge colors. */
   preferredJointOperator?: string | null
+  /** Company whose stops show first; null keeps the upstream order. */
+  preferredStopCompany?: StopOrderCompany | null
 }
 
 type StopComputed = StopSearchDoc
@@ -99,7 +103,9 @@ export function StopSearch({
   onSelectContains,
   searchIndex,
   stopRoutesById,
+  stopCompaniesById,
   preferredJointOperator,
+  preferredStopCompany = null,
 }: Props & { searchIndex?: StopSearchIndex }) {
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState('')
@@ -173,8 +179,15 @@ export function StopSearch({
     // is built. Fall back to the local parse only when the pane did not
     // hand one down (tests, other callers).
     return stops.map((stop) => {
+      // The route-badge fallback is lossy for joint routes: badges keep only
+      // the primary operator. KmbPane always passes stopCompaniesById, which
+      // is built from each route-stop row's own company.
+      const companies: string[] =
+        stopCompaniesById?.get(stop.stopId) ??
+        stopRoutesById?.get(stop.stopId)?.map((badge) => badge.co) ??
+        []
       const pre = searchIndex?.computedById.get(stop.stopId)
-      if (pre) return { stopId: stop.stopId, ...pre, stop }
+      if (pre) return { stopId: stop.stopId, ...pre, companies, stop }
       const fullName = formatStopName(stop, lang)
       const parsed = parseKmbStopNameCached(fullName, { isKmb: isKmbStop(stop), lang })
       const baseName = parsed.name
@@ -201,10 +214,11 @@ export function StopSearch({
         searchSecondary,
         searchCode,
         normalized,
+        companies,
         stop,
       }
     })
-  }, [stops, lang, searchIndex])
+  }, [stops, lang, searchIndex, stopCompaniesById, stopRoutesById])
 
   // The ranking pipeline lives in `stop-search-pipeline` and runs in a
   // worker (main-thread fallback where workers are unavailable), so the
@@ -217,18 +231,19 @@ export function StopSearch({
   // same prefix-only rows the old code showed while Fuse loaded). The
   // worker's full results land in state and take over once live.
   const defaultGroups = React.useMemo(
-    () => groupStopsByName(stopComputed.slice(0, 30)).slice(0, 12),
-    [stopComputed]
+    () => searchStopGroups(stopComputed, null, '', preferredStopCompany),
+    [stopComputed, preferredStopCompany]
   )
   const interimGroups = React.useMemo(
     () =>
       !isOpen || !debouncedQuery.trim()
         ? null
-        : searchStopGroups(stopComputed, null, debouncedQuery),
-    [isOpen, debouncedQuery, stopComputed]
+        : searchStopGroups(stopComputed, null, debouncedQuery, preferredStopCompany),
+    [isOpen, debouncedQuery, stopComputed, preferredStopCompany]
   )
   const [resolved, setResolved] = React.useState<{
     query: string
+    preferredCompany: string | null
     docs: StopComputed[]
     groups: StopGroup[]
   } | null>(null)
@@ -246,8 +261,12 @@ export function StopSearch({
   // A response is live when it answers the current query over the current
   // docs. Docs identity is render-safe; the session counter stays inside
   // effects and handlers for worker bookkeeping.
+  const activePreferredCompany = preferredStopCompany ?? null
   const liveResolved =
-    resolved !== null && resolved.query === debouncedQuery && resolved.docs === stopComputed
+    resolved !== null &&
+    resolved.query === debouncedQuery &&
+    resolved.preferredCompany === activePreferredCompany &&
+    resolved.docs === stopComputed
       ? resolved
       : null
   let groupedResults: StopGroup[]
@@ -271,7 +290,12 @@ export function StopSearch({
     worker.onmessage = (event: MessageEvent<StopSearchWorkerEvent>) => {
       const msg = event.data
       if (msg.session !== workerSessionRef.current || msg.id !== queryIdRef.current) return
-      setResolved({ query: msg.query, docs: sendDocsRef.current, groups: msg.groups })
+      setResolved({
+        query: msg.query,
+        preferredCompany: msg.preferredCompany ?? null,
+        docs: sendDocsRef.current,
+        groups: msg.groups,
+      })
     }
     worker.onerror = () => {
       try {
@@ -322,10 +346,11 @@ export function StopSearch({
     const query = debouncedQuery
     sendDocsRef.current = stopComputed
 
+    const preferredCompany = preferredStopCompany ?? null
     const worker = workerFailed ? null : workerRef.current
     if (worker) {
       try {
-        worker.postMessage({ type: 'search', session, id, query })
+        worker.postMessage({ type: 'search', session, id, query, preferredCompany })
         return
       } catch {
         // Posting failed: drop the dead worker and fall through to the
@@ -341,18 +366,18 @@ export function StopSearch({
     let cancelled = false
     const answer = (groups: StopGroup[]): void => {
       if (cancelled || session !== workerSessionRef.current || id !== queryIdRef.current) return
-      setResolved({ query, docs, groups })
+      setResolved({ query, preferredCompany, docs, groups })
     }
     void fallbackSessionRef.current.then(
-      (fallback) => answer(fallback.search(query)),
+      (fallback) => answer(fallback.search(query, preferredCompany)),
       // Fuse chunk failed to load: prefix-only results, like the old
       // `fuse === null` branch, so the UI never waits forever.
-      () => answer(searchStopGroups(docs, null, query))
+      () => answer(searchStopGroups(docs, null, query, preferredCompany))
     )
     return () => {
       cancelled = true
     }
-  }, [isOpen, debouncedQuery, stopComputed, workerFailed])
+  }, [isOpen, debouncedQuery, stopComputed, preferredStopCompany, workerFailed])
 
   const trimmedQuery = query.trim()
   const canSearchContains = trimmedQuery.length >= 3

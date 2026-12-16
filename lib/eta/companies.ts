@@ -11,6 +11,21 @@ import operatorData from '@/lib/eta/gtfs/operators.json'
  */
 export type AppCompany = Company | 'lwb' | 'nwfb'
 
+/** Bus companies offered as a stop-list ordering preference. */
+export const STOP_ORDER_COMPANIES = ['kmb', 'lwb', 'ctb', 'nlb', 'gmb', 'lrtfeeder'] as const
+
+export type StopOrderCompany = (typeof STOP_ORDER_COMPANIES)[number]
+
+export const DEFAULT_STOP_ORDER_COMPANY: StopOrderCompany | null = 'kmb'
+
+export function normalizeStopOrderCompany(value: unknown): StopOrderCompany | null {
+  if (typeof value !== 'string') return null
+  const normalized = value.trim().toLowerCase()
+  return (STOP_ORDER_COMPANIES as readonly string[]).includes(normalized)
+    ? (normalized as StopOrderCompany)
+    : null
+}
+
 const LWB_ROUTES: ReadonlySet<string> = new Set(
   (operatorData.lwbRoutes ?? [])
     .map((route) =>

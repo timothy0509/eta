@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  buildStopCompaniesIndex,
   buildStopRoutesIndex,
   getRoutesForStopIds,
   sliceStopRoutesForDisplay,
@@ -46,6 +47,19 @@ describe('buildStopRoutesIndex', () => {
 
   it('returns an empty map for empty input', () => {
     expect(buildStopRoutesIndex([]).size).toBe(0)
+  })
+})
+
+describe('buildStopCompaniesIndex', () => {
+  it('keeps each stop row company even when the route badge picks another operator', () => {
+    const index = buildStopCompaniesIndex([
+      row('S1', '102', 'ctb'),
+      row('S1', '102', 'kmb'),
+      row('S2', '1', 'nlb'),
+    ])
+    expect(index.get('S1')).toEqual(['ctb', 'kmb'])
+    expect(index.get('S2')).toEqual(['nlb'])
+    expect(buildStopCompaniesIndex([]).size).toBe(0)
   })
 })
 

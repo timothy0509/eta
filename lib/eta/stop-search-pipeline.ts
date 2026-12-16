@@ -19,6 +19,8 @@ export type StopSearchDoc = {
   searchCode: string
   /** Catch-all fallback for fuzzy matches */
   normalized: string
+  /** Bus companies serving this stop, used for company-first ordering. */
+  companies?: string[]
   stop: KmbStopSearchItem
 }
 
@@ -190,6 +192,43 @@ export function groupStopsByName(stops: StopSearchDoc[]): StopGroup[] {
   return result
 }
 
+function normalizePreferredCompany(preferredCompany?: string | null): string {
+  return String(preferredCompany ?? '')
+    .trim()
+    .toLowerCase()
+}
+
+function isPreferredCompanyStop(doc: StopSearchDoc, preferredCompany: string): boolean {
+  if (!preferredCompany) return false
+  return (doc.companies ?? []).some(
+    (company) =>
+      String(company ?? '')
+        .trim()
+        .toLowerCase() === preferredCompany
+  )
+}
+
+/**
+ * Stable partition: stops served by the preferred company keep their
+ * upstream order, followed by the rest. With no preference the input order
+ * is returned unchanged.
+ */
+export function prioritizeStopsByCompany(
+  docs: StopSearchDoc[],
+  preferredCompany?: string | null
+): StopSearchDoc[] {
+  const preferred = normalizePreferredCompany(preferredCompany)
+  if (!preferred) return docs
+  const matching: StopSearchDoc[] = []
+  const rest: StopSearchDoc[] = []
+  for (const doc of docs) {
+    if (isPreferredCompanyStop(doc, preferred)) matching.push(doc)
+    else rest.push(doc)
+  }
+  if (matching.length === 0 || rest.length === 0) return docs
+  return [...matching, ...rest]
+}
+
 function prefixMatches(docs: StopSearchDoc[], needle: string): StopSearchDoc[] {
   const out: StopSearchDoc[] = []
   for (const item of docs) {
@@ -210,23 +249,32 @@ function prefixMatches(docs: StopSearchDoc[], needle: string): StopSearchDoc[] {
 export function searchStopGroups(
   docs: StopSearchDoc[],
   fuse: FuseInstance | null,
-  rawQuery: string
+  rawQuery: string,
+  preferredCompany?: string | null
 ): StopGroup[] {
+  const preferred = normalizePreferredCompany(preferredCompany)
+  const orderedDocs = prioritizeStopsByCompany(docs, preferred)
   if (!rawQuery.trim()) {
     // Default: show first 12 stops, grouped
-    return groupStopsByName(docs.slice(0, 30)).slice(0, 12)
+    return groupStopsByName(orderedDocs.slice(0, 30)).slice(0, 12)
   }
 
   const needle = rawQuery.trim().toLowerCase()
 
   // Fast path: exact and prefix matches run without Fuse so short
   // queries stay instant while the fuzzy index loads.
-  const fast = prefixMatches(docs, needle)
+  const fast = prefixMatches(orderedDocs, needle)
   let hits: Array<{ item: StopSearchDoc; score?: number }>
   if (fast.length >= 20 || !fuse) {
     hits = fast.map((item) => ({ item, score: 0 }))
   } else {
-    const fused = fuse.search(needle).slice(0, 80)
+    const allFused = fuse.search(needle)
+    const fused = preferred
+      ? [
+          ...allFused.filter((hit) => isPreferredCompanyStop(hit.item, preferred)),
+          ...allFused.filter((hit) => !isPreferredCompanyStop(hit.item, preferred)),
+        ].slice(0, 80)
+      : allFused.slice(0, 80)
     const seen = new Set(fast.map((f) => f.stopId))
     hits = [
       ...fast.map((item) => ({ item, score: 0 })),
@@ -242,6 +290,7 @@ export function searchStopGroups(
     item: StopSearchDoc
     fuseScore: number
     boost: number
+    companyRank: number
   }
 
   const scored = hits
@@ -267,9 +316,11 @@ export function searchStopGroups(
       const fuseScore = h.score ?? 0.5
 
       const boost = exact ? 0 : prefix ? 1 : includes ? 2 : 3
-      return { item, fuseScore, boost }
+      const companyRank = preferred ? (isPreferredCompanyStop(item, preferred) ? 0 : 1) : 0
+      return { item, fuseScore, boost, companyRank }
     })
     .sort((a: ScoredStop, b: ScoredStop) => {
+      if (a.companyRank !== b.companyRank) return a.companyRank - b.companyRank
       if (a.boost !== b.boost) return a.boost - b.boost
       return a.fuseScore - b.fuseScore
     })
@@ -279,12 +330,22 @@ export function searchStopGroups(
 }
 
 export type StopSearchSession = {
-  search: (rawQuery: string) => StopGroup[]
+  search: (rawQuery: string, preferredCompany?: string | null) => StopGroup[]
 }
 
 /** Main → worker messages. Docs are plain data, cheap to clone. */
-export type StopSearchWorkerInit = { type: 'init'; session: number; docs: StopSearchDoc[] }
-export type StopSearchWorkerQuery = { type: 'search'; session: number; id: number; query: string }
+export type StopSearchWorkerInit = {
+  type: 'init'
+  session: number
+  docs: StopSearchDoc[]
+}
+export type StopSearchWorkerQuery = {
+  type: 'search'
+  session: number
+  id: number
+  query: string
+  preferredCompany?: string | null
+}
 
 /** Worker → main messages. Stale sessions/ids are ignored by the caller. */
 export type StopSearchWorkerEvent = {
@@ -292,6 +353,7 @@ export type StopSearchWorkerEvent = {
   session: number
   id: number
   query: string
+  preferredCompany?: string | null
   groups: StopGroup[]
 }
 
@@ -301,7 +363,10 @@ export type StopSearchWorkerEvent = {
  * change. Same code runs in the worker and the main-thread fallback, so
  * both return identical results.
  */
-export async function createStopSearchSession(docs: StopSearchDoc[]): Promise<StopSearchSession> {
+export async function createStopSearchSession(
+  docs: StopSearchDoc[],
+  preferredCompany?: string | null
+): Promise<StopSearchSession> {
   const mod = await import('fuse.js')
   const fuse = new mod.default(docs, {
     // Lower threshold = stricter matching = higher precision.
@@ -319,6 +384,12 @@ export async function createStopSearchSession(docs: StopSearchDoc[]): Promise<St
     ],
   })
   return {
-    search: (rawQuery: string) => searchStopGroups(docs, fuse, rawQuery),
+    search: (rawQuery: string, overridePreference?: string | null) =>
+      searchStopGroups(
+        docs,
+        fuse,
+        rawQuery,
+        overridePreference === undefined ? preferredCompany : overridePreference
+      ),
   }
 }

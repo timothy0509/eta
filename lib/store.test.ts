@@ -692,6 +692,7 @@ describe('settings prefs', () => {
       nearbyRadiusKm: 2,
       timetableDetail: 5,
       jointRouteInfoOperator: 'kmb',
+      preferredStopCompany: 'kmb',
       favorites: [],
       favoritesGroups: [],
       recents: [],
@@ -715,8 +716,24 @@ describe('settings prefs', () => {
       version: number
       state: { nearbyRadiusKm: number }
     }
-    expect(parsed.version).toBe(9)
+    expect(parsed.version).toBe(10)
     expect(parsed.state.nearbyRadiusKm).toBe(3)
+  })
+
+  it('persists the preferred stop company including no preference', () => {
+    useAppStore.getState().setPreferredStopCompany('nlb')
+    let raw = localStorage.getItem('hk-eta')
+    let parsed = JSON.parse(raw as string) as {
+      state: { preferredStopCompany: string | null }
+    }
+    expect(parsed.state.preferredStopCompany).toBe('nlb')
+
+    useAppStore.getState().setPreferredStopCompany(null)
+    raw = localStorage.getItem('hk-eta')
+    parsed = JSON.parse(raw as string) as {
+      state: { preferredStopCompany: string | null }
+    }
+    expect(parsed.state.preferredStopCompany).toBeNull()
   })
 
   it('persists the joint route-info operator preference', () => {
@@ -751,6 +768,7 @@ describe('settings prefs', () => {
     expect(state.nearbyRadiusKm).toBe(2)
     expect(state.timetableDetail).toBe(5)
     expect(state.jointRouteInfoOperator).toBe('kmb')
+    expect(state.preferredStopCompany).toBe('kmb')
     expect(state.favorites).toHaveLength(1)
   })
 
@@ -822,8 +840,21 @@ describe('migratePersistedState', () => {
     expect(migrated.nearbyRadiusKm).toBe(2)
     expect(migrated.timetableDetail).toBe(5)
     expect(migrated.jointRouteInfoOperator).toBe('kmb')
+    expect(migrated.preferredStopCompany).toBe('kmb')
     expect(migrated.lang).toBe('en')
     expect(migrated).not.toHaveProperty('routeFilterMode')
+  })
+
+  it('migrates the preferred stop company and rejects unknown values', () => {
+    expect(migratePersistedState({ preferredStopCompany: 'nlb' }).preferredStopCompany).toBe('nlb')
+    expect(migratePersistedState({ preferredStopCompany: ' KMB ' }).preferredStopCompany).toBe(
+      'kmb'
+    )
+    expect(migratePersistedState({ preferredStopCompany: null }).preferredStopCompany).toBeNull()
+    expect(migratePersistedState({ preferredStopCompany: 'unknown' }).preferredStopCompany).toBe(
+      'kmb'
+    )
+    expect(migratePersistedState(undefined).preferredStopCompany).toBe('kmb')
   })
 
   it('keeps a stored Citybus route-info preference', () => {

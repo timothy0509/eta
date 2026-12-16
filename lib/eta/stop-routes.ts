@@ -71,6 +71,36 @@ export function buildStopRoutesIndex(
 }
 
 /**
+ * Build a stopId -> companies index from the route-stop table. Unlike the
+ * badge index (which collapses a jointly served route to its primary
+ * operator), this keeps the operator that actually owns each stop row, so a
+ * stop can be prioritised for its own company even when its only route is
+ * jointly operated.
+ */
+export function buildStopCompaniesIndex(rows: RouteStopRow[]): Map<string, string[]> {
+  const companiesByStop = new Map<string, Set<string>>()
+  for (const row of rows) {
+    const stopId = String(row.stopId ?? '').trim()
+    if (!stopId) continue
+    const co =
+      String(row.co ?? 'kmb')
+        .trim()
+        .toLowerCase() || 'kmb'
+    let companies = companiesByStop.get(stopId)
+    if (!companies) {
+      companies = new Set()
+      companiesByStop.set(stopId, companies)
+    }
+    companies.add(co)
+  }
+  const out = new Map<string, string[]>()
+  for (const [stopId, companies] of companiesByStop) {
+    out.set(stopId, Array.from(companies).sort())
+  }
+  return out
+}
+
+/**
  * Union the badge lists of several stops (sequential-code groups share one
  * row). Distinct by route number, sorted. Cheap: groups hold a few stops
  * with a few dozen variants at most, so call it per rendered row.

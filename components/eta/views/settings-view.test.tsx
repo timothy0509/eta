@@ -60,6 +60,7 @@ describe('SettingsView', () => {
       lang: 'en',
       autoRefreshSeconds: 15,
       nearbyRadiusKm: 2,
+      preferredStopCompany: 'kmb',
       favorites: [],
       favoritesGroups: [],
       recents: [],
@@ -74,6 +75,7 @@ describe('SettingsView', () => {
       'Language',
       'Auto Refresh',
       'Route information',
+      'Stop order',
       'Nearby',
       'Timetable detail',
       'Saved data',
@@ -127,6 +129,17 @@ describe('SettingsView', () => {
     expect(appearanceTab.getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('heading', { name: 'Appearance' })).not.toBeNull()
     expect(screen.queryByRole('heading', { name: 'Storage' })).toBeNull()
+  })
+
+  it('changes the persisted preferred stop company', () => {
+    mockMatchMedia(true)
+    renderSettings()
+    fireEvent.click(screen.getByRole('tab', { name: 'Stop order' }))
+    fireEvent.click(screen.getByRole('button', { name: 'NLB' }))
+    expect(useAppStore.getState().preferredStopCompany).toBe('nlb')
+    expect(screen.getByRole('button', { name: 'NLB' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'No preference' }))
+    expect(useAppStore.getState().preferredStopCompany).toBeNull()
   })
 
   it('changes the persisted nearby radius', () => {

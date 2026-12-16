@@ -5,6 +5,7 @@ import {
   createStopSearchSession,
   formatCodeRange,
   groupStopsByName,
+  prioritizeStopsByCompany,
   searchStopGroups,
   type StopSearchDoc,
 } from '@/lib/eta/stop-search-pipeline'
@@ -18,7 +19,8 @@ function doc(
   stopId: string,
   nameEn: string,
   nameTc: string,
-  stopCode: string | null
+  stopCode: string | null,
+  companies?: string[]
 ): StopSearchDoc {
   const baseName = nameEn
   return {
@@ -31,6 +33,7 @@ function doc(
     searchSecondary: nameTc.toLowerCase(),
     searchCode: (stopCode ?? '').toLowerCase(),
     normalized: `${nameEn}|${nameTc}|${nameTc}|${baseName}|${stopCode ?? ''}`.toLowerCase().trim(),
+    companies,
     stop: stop(stopId, nameEn, nameTc),
   }
 }
@@ -107,6 +110,47 @@ describe('searchStopGroups', () => {
     const session = await createStopSearchSession(many)
     const groups = session.search('terminus')
     expect(groups.length).toBeLessThanOrEqual(20)
+  })
+
+  it('puts stops of the preferred company first for default and query results', async () => {
+    const mixed = [
+      doc('N1', 'Central NLB Ferry Pier', '梅窩碼頭', null, ['nlb']),
+      doc('K1', 'Central Exchange Square', '中環交易廣場', null, ['kmb']),
+      doc('N2', 'Central NLB Market', '梅窩街市', null, ['nlb']),
+      doc('K2', 'Central Kowloon Pier', '中環碼頭', null, ['kmb']),
+    ]
+
+    expect(searchStopGroups(mixed, null, '', 'kmb').map((group) => group.stops[0]?.stopId)).toEqual(
+      ['K1', 'K2', 'N1', 'N2']
+    )
+    expect(searchStopGroups(mixed, null, '', 'nlb').map((group) => group.stops[0]?.stopId)).toEqual(
+      ['N1', 'N2', 'K1', 'K2']
+    )
+    // No preference keeps the incoming order.
+    expect(groupStopsByName(mixed).map((group) => group.stops[0]?.stopId)).toEqual([
+      'N1',
+      'K1',
+      'N2',
+      'K2',
+    ])
+
+    const session = await createStopSearchSession(mixed, 'kmb')
+    const kmbFirst = session.search('central')
+    expect(kmbFirst.map((group) => group.stops[0]?.stopId)).toEqual(['K1', 'K2', 'N1', 'N2'])
+    const overridden = session.search('central', 'nlb')
+    expect(overridden.map((group) => group.stops[0]?.stopId)).toEqual(['N1', 'N2', 'K1', 'K2'])
+  })
+
+  it('stable-partitions docs by preferred company without mutating input', () => {
+    const mixed = [
+      doc('N1', 'N Stop', 'N', null, ['nlb']),
+      doc('K1', 'K Stop', 'K', null, ['kmb']),
+      doc('N2', 'N Stop 2', 'N', null, ['nlb']),
+    ]
+    const prioritized = prioritizeStopsByCompany(mixed, 'kmb')
+    expect(prioritized.map((item) => item.stopId)).toEqual(['K1', 'N1', 'N2'])
+    expect(mixed.map((item) => item.stopId)).toEqual(['N1', 'K1', 'N2'])
+    expect(prioritizeStopsByCompany(mixed, null)).toBe(mixed)
   })
 })
 

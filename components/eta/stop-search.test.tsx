@@ -63,4 +63,31 @@ describe('StopSearch', () => {
     expect(await screen.findByText('Abc Central Station')).not.toBeNull()
     unmount()
   })
+
+  it('shows stops of the preferred company first', async () => {
+    const stopCompaniesById = new Map([
+      ['A1', ['kmb']],
+      ['A2', ['kmb']],
+      ['B1', ['nlb']],
+    ])
+    const { unmount } = render(
+      <StopSearch
+        lang="en"
+        stops={STOPS}
+        onSelectStop={vi.fn()}
+        onSelectStops={vi.fn()}
+        onSelectContains={vi.fn()}
+        stopCompaniesById={stopCompaniesById}
+        preferredStopCompany="nlb"
+      />
+    )
+    fireEvent.click(screen.getByRole('combobox'))
+    const xyz = await screen.findByText('Xyz Terminal')
+    const abc = await screen.findByText('Abc Central Station')
+    expect(
+      (document.body.textContent ?? '').indexOf(xyz.textContent ?? '') <
+        (document.body.textContent ?? '').indexOf(abc.textContent ?? '')
+    ).toBe(true)
+    unmount()
+  })
 })

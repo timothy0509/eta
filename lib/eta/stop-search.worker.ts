@@ -18,9 +18,10 @@ const scope = self as unknown as {
 }
 
 let activeSession = 0
-let search: ((rawQuery: string) => StopGroup[]) | null = null
+let search: ((rawQuery: string, preferredCompany?: string | null) => StopGroup[]) | null = null
 /** Docs of the active session, backing the prefix-only fallback. */
 let activeDocs: StopSearchDoc[] = []
+let activePreferredCompany: string | null | undefined
 /** Collapsed to the newest entry: only the latest query matters. */
 const pending: StopSearchWorkerQuery[] = []
 let running = false
@@ -36,9 +37,9 @@ function pump(): void {
     // the prefix-only fallback matches the old `fuse === null` branch.
     let groups: StopGroup[]
     try {
-      groups = search(next.query)
+      groups = search(next.query, next.preferredCompany)
     } catch {
-      groups = searchStopGroups(activeDocs, null, next.query)
+      groups = searchStopGroups(activeDocs, null, next.query, next.preferredCompany)
     }
     if (next.session === activeSession) {
       scope.postMessage({
@@ -46,6 +47,7 @@ function pump(): void {
         session: next.session,
         id: next.id,
         query: next.query,
+        preferredCompany: next.preferredCompany,
         groups,
       })
     }
@@ -64,8 +66,9 @@ scope.onmessage = (event: MessageEvent<StopSearchWorkerInit | StopSearchWorkerQu
     pending.length = 0
     const docs = msg.docs
     activeDocs = docs
+    activePreferredCompany = msg.preferredCompany
     const session = msg.session
-    void createStopSearchSession(docs).then(
+    void createStopSearchSession(docs, msg.preferredCompany).then(
       (created) => {
         if (session !== activeSession) return
         search = created.search
@@ -76,7 +79,13 @@ scope.onmessage = (event: MessageEvent<StopSearchWorkerInit | StopSearchWorkerQu
         // queued and future queries are still answered, exactly like the
         // old `fuse === null` branch.
         if (session !== activeSession) return
-        search = (rawQuery: string) => searchStopGroups(docs, null, rawQuery)
+        search = (rawQuery: string, preferredCompany?: string | null) =>
+          searchStopGroups(
+            docs,
+            null,
+            rawQuery,
+            preferredCompany === undefined ? activePreferredCompany : preferredCompany
+          )
         pump()
       }
     )

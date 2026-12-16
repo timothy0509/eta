@@ -43,7 +43,7 @@ import {
   searchStopsByContains,
   type StopSearchIndex,
 } from '@/components/eta/panes/kmb-stop-search'
-import { buildStopRoutesIndex } from '@/lib/eta/stop-routes'
+import { buildStopCompaniesIndex, buildStopRoutesIndex } from '@/lib/eta/stop-routes'
 import { useKmbSave } from '@/components/eta/panes/use-kmb-save'
 import { setKmbPaneState, usePaneStore } from '@/lib/eta/pane-store'
 import {
@@ -163,6 +163,7 @@ export function KmbPane({
 }: Props) {
   const { t, tWithParams } = useTranslations(lang)
   const jointRouteInfoOperator = useAppStore((s) => s.jointRouteInfoOperator)
+  const preferredStopCompany = useAppStore((s) => s.preferredStopCompany)
   const [kmbStops, setKmbStops] = React.useState<KmbStopSearchItem[]>([])
   const [loadingStops, setLoadingStops] = React.useState(false)
   const [stopsError, setStopsError] = React.useState<string | null>(null)
@@ -234,6 +235,10 @@ export function KmbPane({
   const stopRoutesById = React.useMemo(() => {
     return buildStopRoutesIndex(kmbRouteStops, jointRouteInfoOperator)
   }, [kmbRouteStops, jointRouteInfoOperator])
+
+  const stopCompaniesById = React.useMemo(() => {
+    return buildStopCompaniesIndex(kmbRouteStops)
+  }, [kmbRouteStops])
 
   // Compute all stop IDs for the current query
   const allStopIds = React.useMemo(() => {
@@ -1089,7 +1094,9 @@ export function KmbPane({
         stops={kmbStops}
         searchIndex={stopSearchIndex}
         stopRoutesById={stopRoutesById}
+        stopCompaniesById={stopCompaniesById}
         preferredJointOperator={jointRouteInfoOperator}
+        preferredStopCompany={preferredStopCompany}
         value={kmbDraftStopSelection}
         onSelectStop={(stop) => {
           setKmbDraftStopSelection({ type: 'stop', stopId: stop.stopId })

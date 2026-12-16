@@ -1,3 +1,4 @@
+import { normalizeStopOrderCompany, type StopOrderCompany } from '@/lib/eta/companies'
 import { pickPrimaryOperator } from '@/lib/eta/eta-db-index'
 
 /** One route serving a stop, with the operator that picks its badge color. */
@@ -77,15 +78,13 @@ export function buildStopRoutesIndex(
  * stop can be prioritised for its own company even when its only route is
  * jointly operated.
  */
-export function buildStopCompaniesIndex(rows: RouteStopRow[]): Map<string, string[]> {
-  const companiesByStop = new Map<string, Set<string>>()
+export function buildStopCompaniesIndex(rows: RouteStopRow[]): Map<string, StopOrderCompany[]> {
+  const companiesByStop = new Map<string, Set<StopOrderCompany>>()
   for (const row of rows) {
     const stopId = String(row.stopId ?? '').trim()
     if (!stopId) continue
-    const co =
-      String(row.co ?? 'kmb')
-        .trim()
-        .toLowerCase() || 'kmb'
+    const co = normalizeStopOrderCompany(row.co ?? 'kmb')
+    if (!co) continue
     let companies = companiesByStop.get(stopId)
     if (!companies) {
       companies = new Set()
@@ -93,7 +92,7 @@ export function buildStopCompaniesIndex(rows: RouteStopRow[]): Map<string, strin
     }
     companies.add(co)
   }
-  const out = new Map<string, string[]>()
+  const out = new Map<string, StopOrderCompany[]>()
   for (const [stopId, companies] of companiesByStop) {
     out.set(stopId, Array.from(companies).sort())
   }

@@ -847,6 +847,9 @@ describe('migratePersistedState', () => {
 
   it('migrates the preferred stop company and rejects unknown values', () => {
     expect(migratePersistedState({ preferredStopCompany: 'nlb' }).preferredStopCompany).toBe('nlb')
+    expect(migratePersistedState({ preferredStopCompany: ' KMB ' }).preferredStopCompany).toBe(
+      'kmb'
+    )
     expect(migratePersistedState({ preferredStopCompany: null }).preferredStopCompany).toBeNull()
     expect(migratePersistedState({ preferredStopCompany: 'unknown' }).preferredStopCompany).toBe(
       'kmb'

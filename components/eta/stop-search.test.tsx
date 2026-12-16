@@ -2,6 +2,7 @@ import { fireEvent, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { StopSearch } from '@/components/eta/stop-search'
+import type { StopOrderCompany } from '@/lib/eta/companies'
 import type { KmbStopSearchItem } from '@/lib/eta/types'
 import { render } from '@/lib/test-utils'
 
@@ -65,7 +66,7 @@ describe('StopSearch', () => {
   })
 
   it('shows stops of the preferred company first', async () => {
-    const stopCompaniesById = new Map([
+    const stopCompaniesById = new Map<string, StopOrderCompany[]>([
       ['A1', ['kmb']],
       ['A2', ['kmb']],
       ['B1', ['nlb']],

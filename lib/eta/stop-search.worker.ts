@@ -21,7 +21,6 @@ let activeSession = 0
 let search: ((rawQuery: string, preferredCompany?: string | null) => StopGroup[]) | null = null
 /** Docs of the active session, backing the prefix-only fallback. */
 let activeDocs: StopSearchDoc[] = []
-let activePreferredCompany: string | null | undefined
 /** Collapsed to the newest entry: only the latest query matters. */
 const pending: StopSearchWorkerQuery[] = []
 let running = false
@@ -66,9 +65,8 @@ scope.onmessage = (event: MessageEvent<StopSearchWorkerInit | StopSearchWorkerQu
     pending.length = 0
     const docs = msg.docs
     activeDocs = docs
-    activePreferredCompany = msg.preferredCompany
     const session = msg.session
-    void createStopSearchSession(docs, msg.preferredCompany).then(
+    void createStopSearchSession(docs).then(
       (created) => {
         if (session !== activeSession) return
         search = created.search
@@ -80,12 +78,7 @@ scope.onmessage = (event: MessageEvent<StopSearchWorkerInit | StopSearchWorkerQu
         // old `fuse === null` branch.
         if (session !== activeSession) return
         search = (rawQuery: string, preferredCompany?: string | null) =>
-          searchStopGroups(
-            docs,
-            null,
-            rawQuery,
-            preferredCompany === undefined ? activePreferredCompany : preferredCompany
-          )
+          searchStopGroups(docs, null, rawQuery, preferredCompany)
         pump()
       }
     )

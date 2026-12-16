@@ -338,7 +338,6 @@ export type StopSearchWorkerInit = {
   type: 'init'
   session: number
   docs: StopSearchDoc[]
-  preferredCompany?: string | null
 }
 export type StopSearchWorkerQuery = {
   type: 'search'

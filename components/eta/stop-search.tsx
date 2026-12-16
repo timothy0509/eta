@@ -17,6 +17,7 @@ import {
   type StopSearchSession,
   type StopSearchWorkerEvent,
 } from '@/lib/eta/stop-search-pipeline'
+import type { StopOrderCompany } from '@/lib/eta/companies'
 import { formatKmbStopSecondary, parseKmbStopNameCached } from '@/lib/eta/kmb-stop-name'
 import { useTranslations } from '@/lib/eta/i18n'
 import { pickLang } from '@/lib/eta/pick-lang'
@@ -43,11 +44,11 @@ type Props = {
   /** stopId -> distinct routes, built once per route-stop load in the pane. */
   stopRoutesById?: Map<string, StopRouteBadge[]>
   /** stopId -> companies serving that stop, for company-first ordering. */
-  stopCompaniesById?: Map<string, string[]>
+  stopCompaniesById?: Map<string, StopOrderCompany[]>
   /** Settings operator for joint-route badge colors. */
   preferredJointOperator?: string | null
   /** Company whose stops show first; null keeps the upstream order. */
-  preferredStopCompany?: string | null
+  preferredStopCompany?: StopOrderCompany | null
 }
 
 type StopComputed = StopSearchDoc
@@ -178,7 +179,10 @@ export function StopSearch({
     // is built. Fall back to the local parse only when the pane did not
     // hand one down (tests, other callers).
     return stops.map((stop) => {
-      const companies =
+      // The route-badge fallback is lossy for joint routes: badges keep only
+      // the primary operator. KmbPane always passes stopCompaniesById, which
+      // is built from each route-stop row's own company.
+      const companies: string[] =
         stopCompaniesById?.get(stop.stopId) ??
         stopRoutesById?.get(stop.stopId)?.map((badge) => badge.co) ??
         []

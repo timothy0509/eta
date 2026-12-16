@@ -3,7 +3,7 @@
 import type { JointRouteInfoOperator, SubView, TransportMode, UiLanguage } from '@/lib/eta/types'
 import {
   DEFAULT_STOP_ORDER_COMPANY,
-  isStopOrderCompany,
+  normalizeStopOrderCompany,
   resolveAppCompany,
   type StopOrderCompany,
 } from '@/lib/eta/companies'
@@ -266,7 +266,9 @@ const createPrefsSlice: StateCreator<AppState, [], [], PrefsSlice> = (set) => ({
   setTimetableDetail: (detail) => set({ timetableDetail: clampTimetableDetail(detail) }),
   setJointRouteInfoOperator: (operator) => set({ jointRouteInfoOperator: operator }),
   setPreferredStopCompany: (company) =>
-    set({ preferredStopCompany: company && isStopOrderCompany(company) ? company : null }),
+    set({
+      preferredStopCompany: company === null ? null : normalizeStopOrderCompany(company),
+    }),
   resetPrefs: () =>
     set({
       lang: 'tc',
@@ -431,9 +433,7 @@ export function migratePersistedState(persistedState: unknown) {
   const preferredStopCompany =
     storedStopCompany === null
       ? null
-      : isStopOrderCompany(storedStopCompany)
-        ? storedStopCompany
-        : DEFAULT_STOP_ORDER_COMPANY
+      : (normalizeStopOrderCompany(storedStopCompany) ?? DEFAULT_STOP_ORDER_COMPANY)
   const favorites = capFavorites(
     (state?.favorites ?? []).map((favorite) => withFavoriteMeta(favorite))
   )

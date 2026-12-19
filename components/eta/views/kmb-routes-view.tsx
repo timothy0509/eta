@@ -113,7 +113,7 @@ const TransitMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="bg-surface-container ui-shimmer h-56 rounded-none lg:rounded-2xl" />
+      <div className="bg-surface-container ui-shimmer h-40 rounded-none sm:h-56 lg:rounded-2xl" />
     ),
   }
 )

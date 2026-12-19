@@ -51,6 +51,44 @@ type Props = {
   preferredStopCompany?: StopOrderCompany | null
 }
 
+type StopComputedCacheEntry = {
+  stops: KmbStopSearchItem[]
+  lang: UiLanguage
+  searchIndex?: StopSearchIndex
+  stopRoutesById?: Map<string, Array<{ co: string }>>
+  stopCompaniesById?: Map<string, ReadonlyArray<string>>
+  docs: StopComputed[]
+}
+
+const stopComputedCache = new WeakMap<KmbStopSearchItem[], StopComputedCacheEntry[]>()
+const stopByIdCache = new WeakMap<KmbStopSearchItem[], Map<string, KmbStopSearchItem>>()
+const defaultGroupsCache = new WeakMap<StopComputed[], Map<string, StopGroup[]>>()
+
+function getStopByIdCached(stops: KmbStopSearchItem[]): Map<string, KmbStopSearchItem> {
+  const cached = stopByIdCache.get(stops)
+  if (cached) return cached
+  const map = new Map(stops.map((stop) => [stop.stopId, stop]))
+  stopByIdCache.set(stops, map)
+  return map
+}
+
+function getDefaultGroupsCached(
+  docs: StopComputed[],
+  preferred: string | null | undefined
+): StopGroup[] {
+  let byPreference = defaultGroupsCache.get(docs)
+  if (!byPreference) {
+    byPreference = new Map()
+    defaultGroupsCache.set(docs, byPreference)
+  }
+  const key = String(preferred ?? '')
+  const cached = byPreference.get(key)
+  if (cached) return cached
+  const groups = searchStopGroups(docs, null, '', preferred)
+  byPreference.set(key, groups)
+  return groups
+}
+
 type StopComputed = StopSearchDoc
 
 // --- Utility functions for stop name/code parsing ---
@@ -126,9 +164,7 @@ export function StopSearch({
   // Track if popover is open for performance optimization
   const isOpen = open
 
-  const stopById = React.useMemo(() => {
-    return new Map(stops.map((stop) => [stop.stopId, stop]))
-  }, [stops])
+  const stopById = React.useMemo(() => getStopByIdCached(stops), [stops])
 
   // Find selected stop(s) for display in the button
   const selectedLabel = React.useMemo(() => {
@@ -178,10 +214,21 @@ export function StopSearch({
   }, [value, stopById, lang, t])
 
   const stopComputed = React.useMemo<StopComputed[]>(() => {
+    const cachedEntries = stopComputedCache.get(stops)
+    const cached = cachedEntries?.find(
+      (entry) =>
+        entry.lang === lang &&
+        entry.searchIndex === searchIndex &&
+        entry.stopRoutesById ===
+          (stopRoutesById as Map<string, Array<{ co: string }>> | undefined) &&
+        entry.stopCompaniesById ===
+          (stopCompaniesById as Map<string, ReadonlyArray<string>> | undefined)
+    )
+    if (cached) return cached.docs
     // The pane pre-parses every stop once when the language-specific index
     // is built. Fall back to the local parse only when the pane did not
     // hand one down (tests, other callers).
-    return stops.map((stop) => {
+    const docs = stops.map((stop) => {
       // The route-badge fallback is lossy for joint routes: badges keep only
       // the primary operator. KmbPane always passes stopCompaniesById, which
       // is built from each route-stop row's own company.
@@ -221,6 +268,17 @@ export function StopSearch({
         stop,
       }
     })
+    const nextEntries = cachedEntries ?? []
+    nextEntries.push({
+      stops,
+      lang,
+      searchIndex,
+      stopRoutesById: stopRoutesById as Map<string, Array<{ co: string }>> | undefined,
+      stopCompaniesById: stopCompaniesById as Map<string, ReadonlyArray<string>> | undefined,
+      docs,
+    })
+    stopComputedCache.set(stops, nextEntries)
+    return docs
   }, [stops, lang, searchIndex, stopCompaniesById, stopRoutesById])
 
   // The ranking pipeline lives in `stop-search-pipeline` and runs in a
@@ -234,7 +292,7 @@ export function StopSearch({
   // same prefix-only rows the old code showed while Fuse loaded). The
   // worker's full results land in state and take over once live.
   const defaultGroups = React.useMemo(
-    () => searchStopGroups(stopComputed, null, '', preferredStopCompany),
+    () => getDefaultGroupsCached(stopComputed, preferredStopCompany),
     [stopComputed, preferredStopCompany]
   )
   const interimGroups = React.useMemo(
@@ -321,8 +379,10 @@ export function StopSearch({
   // docs change while open, matching the old Fuse lifecycle (never built
   // until the popover opens). The worker builds off-thread; the fallback
   // session is rebuilt lazily on the next search instead.
+  // Warm the off-thread session as soon as the stop docs settle rather than
+  // on the first popover open, so opening search never blocks cloning 15k docs
+  // while its popover animation is playing.
   React.useEffect(() => {
-    if (!isOpen) return
     if (initDocsRef.current === stopComputed) return
     initDocsRef.current = stopComputed
     workerSessionRef.current += 1
@@ -335,7 +395,7 @@ export function StopSearch({
         docs: stopComputed,
       })
     }
-  }, [stopComputed, isOpen])
+  }, [stopComputed])
 
   // Ask the worker (or the fallback) for full results. Render already
   // shows the interim rows, so this effect only sends and never sets

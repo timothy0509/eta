@@ -118,6 +118,23 @@ export type StaleJointRowLike = {
  * mis-attributed.
  */
 export function staleJointOperators(entry: StaleJointRowLike): string[] {
+  if (entry.operators?.length) {
+    let normalized = true
+    for (const op of entry.operators) {
+      if (
+        String(op ?? '') !==
+        String(op ?? '')
+          .trim()
+          .toLowerCase()
+      ) {
+        normalized = false
+        break
+      }
+    }
+    if (normalized && (entry.operators.length > 1 || !String(entry.jointVariantKey ?? '').trim())) {
+      return entry.operators
+    }
+  }
   const raw = entry.operators?.length ? entry.operators : [String(entry.co ?? 'kmb')]
   const list = raw.map((op) =>
     String(op ?? '')

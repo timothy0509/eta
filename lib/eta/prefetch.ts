@@ -1,5 +1,6 @@
 import { getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
 import { markPerf, timeAsync } from '@/lib/eta/perf'
+import { prefetchRouteSearchIndex } from '@/lib/eta/route-search-cache'
 
 let prefetched = false
 
@@ -31,7 +32,7 @@ function shouldDeferPrefetch(): boolean {
   return effectiveType.includes('2g')
 }
 
-export function prefetchEtaDb(): void {
+export function prefetchEtaDb(preferredJointOperator?: string | null): void {
   if (prefetched) return
   // Skip early prefetch on saveData or 2G until a view actually needs it.
   if (shouldDeferPrefetch()) return
@@ -39,9 +40,14 @@ export function prefetchEtaDb(): void {
 
   scheduleWarmup(() => {
     markPerf('eta-db:prefetch-start')
-    void timeAsync('eta-db:prefetch', () => getEtaDbIndexes()).catch(() => {
-      // Prefetch failure is silent — the view will retry when it needs the index.
-      prefetched = false
-    })
+    void timeAsync('eta-db:prefetch', () => getEtaDbIndexes())
+      .then(() => {
+        // Timesliced builder yields every ~4 ms, so start it right away.
+        void prefetchRouteSearchIndex(preferredJointOperator).catch(() => {})
+      })
+      .catch(() => {
+        // Prefetch failure is silent — the view will retry when it needs the index.
+        prefetched = false
+      })
   })
 }

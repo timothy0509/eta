@@ -26,26 +26,27 @@ type MapBottomSheetProps = {
 }
 
 const SNAP_ORDER: SheetSnap[] = ['peek', 'half', 'full']
-const PEEK_PX = 56
+const HANDLE_PX = 24
+const FLOATING_NAV_CLEARANCE_CSS = '5.5rem + env(safe-area-inset-bottom, 0px)'
+const FLOATING_NAV_CLEARANCE_FALLBACK_PX = 88
 const HALF_RATIO = 0.55
 const MAP_EDGE_PADDING = 24
 const FLICK_VELOCITY = 0.35
 const DRAG_THRESHOLD_PX = 6
 const VELOCITY_STALE_MS = 100
 
-function snapHeight(snap: SheetSnap, containerHeight: number): number {
-  if (containerHeight <= 0) return PEEK_PX
-  if (snap === 'peek') return Math.min(PEEK_PX, containerHeight)
+function snapHeight(snap: SheetSnap, containerHeight: number, navClearance: number): number {
+  const peekHeight = HANDLE_PX + navClearance
+  if (containerHeight <= 0) return peekHeight
+  if (snap === 'peek') return Math.min(peekHeight, containerHeight)
   if (snap === 'half') {
-    return Math.max(Math.min(PEEK_PX, containerHeight), Math.round(containerHeight * HALF_RATIO))
+    const visibleSheet = Math.round(Math.max(0, containerHeight - navClearance) * HALF_RATIO)
+    return Math.max(
+      Math.min(peekHeight, containerHeight),
+      Math.min(containerHeight, navClearance + visibleSheet)
+    )
   }
   return containerHeight
-}
-
-function cssHeightForSnap(snap: SheetSnap): string {
-  if (snap === 'peek') return `${PEEK_PX}px`
-  if (snap === 'half') return `${HALF_RATIO * 100}%`
-  return '100%'
 }
 
 type DragState = {
@@ -78,21 +79,28 @@ export function MapBottomSheet({
   const { t } = useTranslations(lang)
   const containerRef = React.useRef<HTMLDivElement>(null)
   const sheetRef = React.useRef<HTMLDivElement>(null)
+  const clearanceProbeRef = React.useRef<HTMLSpanElement>(null)
   const dragRef = React.useRef<DragState | null>(null)
   const suppressClickRef = React.useRef(false)
   const settleRafRef = React.useRef(0)
   const [containerHeight, setContainerHeight] = React.useState(0)
+  const [navClearance, setNavClearance] = React.useState(FLOATING_NAV_CLEARANCE_FALLBACK_PX)
   const [dragging, setDragging] = React.useState(false)
   const [dragHeight, setDragHeight] = React.useState<number | null>(null)
 
   React.useLayoutEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-    const measure = () => setContainerHeight(el.getBoundingClientRect().height)
+    const container = containerRef.current
+    if (!container) return
+    const measure = () => {
+      setContainerHeight(container.getBoundingClientRect().height)
+      const probeHeight = clearanceProbeRef.current?.getBoundingClientRect().height ?? 0
+      if (probeHeight > 0) setNavClearance(Math.round(probeHeight))
+    }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
-    observer.observe(el)
+    observer.observe(container)
+    if (clearanceProbeRef.current) observer.observe(clearanceProbeRef.current)
     return () => observer.disconnect()
   }, [])
 
@@ -102,7 +110,8 @@ export function MapBottomSheet({
     }
   }, [])
 
-  const settledHeight = snapHeight(snap, containerHeight)
+  const peekHeight = HANDLE_PX + navClearance
+  const settledHeight = snapHeight(snap, containerHeight, navClearance)
   const padding = React.useMemo<MapFitPadding>(() => {
     const bottom =
       containerHeight > 0
@@ -164,7 +173,7 @@ export function MapBottomSheet({
       drag.lastY = event.clientY
       drag.lastTime = now
     }
-    const minHeight = Math.min(PEEK_PX, drag.maxHeight)
+    const minHeight = Math.min(peekHeight, drag.maxHeight)
     const next = Math.max(minHeight, Math.min(drag.maxHeight, drag.startHeight + delta))
     drag.currentHeight = next
     setDragHeight(next)
@@ -185,7 +194,9 @@ export function MapBottomSheet({
     }, 0)
     setDragging(false)
 
-    const heights = SNAP_ORDER.map((candidate) => snapHeight(candidate, drag.maxHeight))
+    const heights = SNAP_ORDER.map((candidate) =>
+      snapHeight(candidate, drag.maxHeight, navClearance)
+    )
     let nearestIndex = 0
     for (let index = 1; index < heights.length; index += 1) {
       if (
@@ -247,9 +258,25 @@ export function MapBottomSheet({
       : snap === 'half'
         ? t('kmb.expandRouteSheet')
         : t('kmb.collapseRouteSheet')
+  const sheetHeight =
+    dragHeight !== null
+      ? `${dragHeight}px`
+      : containerHeight > 0
+        ? `${snapHeight(snap, containerHeight, navClearance)}px`
+        : snap === 'full'
+          ? '100%'
+          : snap === 'half'
+            ? `calc(${HALF_RATIO * 100}% + ${Math.round(navClearance * (1 - HALF_RATIO))}px)`
+            : `${peekHeight}px`
 
   return (
     <div ref={containerRef} className={cn('bg-surface relative overflow-hidden', className)}>
+      <span
+        ref={clearanceProbeRef}
+        aria-hidden
+        className="pointer-events-none invisible absolute bottom-0 left-0 w-0"
+        style={{ height: `calc(${FLOATING_NAV_CLEARANCE_CSS})` }}
+      />
       <div
         className={cn(
           'absolute inset-0 transition-opacity duration-200 motion-reduce:transition-none',
@@ -269,7 +296,7 @@ export function MapBottomSheet({
           !dragging &&
             'transition-[height,border-radius] duration-300 ease-[var(--ui-ease-out)] motion-reduce:transition-none'
         )}
-        style={{ height: dragHeight !== null ? `${dragHeight}px` : cssHeightForSnap(snap) }}
+        style={{ height: sheetHeight }}
       >
         <button
           type="button"
@@ -283,9 +310,9 @@ export function MapBottomSheet({
           onPointerUp={(event) => finishDrag(event, false)}
           onPointerCancel={(event) => finishDrag(event, true)}
           onKeyDown={handleKeyDown}
-          className="text-on-surface flex h-14 w-full shrink-0 cursor-grab touch-none items-center justify-center focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset active:cursor-grabbing"
+          className="text-on-surface flex h-6 w-full shrink-0 cursor-grab touch-none items-center justify-center focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset active:cursor-grabbing"
         >
-          <span aria-hidden className="bg-outline h-1 w-10 rounded-full" />
+          <span aria-hidden className="bg-outline h-1 w-8 rounded-full" />
         </button>
 
         <div

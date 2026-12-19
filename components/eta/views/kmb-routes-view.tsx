@@ -1935,7 +1935,7 @@ export function KmbRoutesView({
             snap={sheetSnap}
             onSnapChange={setSheetSnap}
             contentId="kmb-route-sheet"
-            className="-mx-4 -my-4 h-[calc(100dvh-9rem-env(safe-area-inset-bottom,0px)-1px)] min-h-[480px] sm:-mx-6 sm:-my-6"
+            className="-mx-4 -mt-4 -mb-[calc(6.5rem+env(safe-area-inset-bottom,0px)+1px)] h-[calc(100dvh-3.5rem-1px)] min-h-[480px] sm:-mx-6 sm:-mt-6 sm:-mb-[calc(7rem+env(safe-area-inset-bottom,0px)+1px)]"
             renderMap={(padding) => (
               <TransitMap
                 lang={lang}
@@ -2052,7 +2052,7 @@ export function KmbRoutesView({
                   </span>
                 )}
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]">
                 {variantStops.length === 0 ? (
                   <ResultsSkeleton />
                 ) : (

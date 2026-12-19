@@ -1,18 +1,10 @@
 'use client'
 
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronUp,
-  Clock,
-  Info,
-  Map as MapIcon,
-  Search,
-  X,
-} from 'lucide-react'
+import { ChevronLeft, Clock, Info, Search, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import * as React from 'react'
 
+import { MapBottomSheet, type SheetSnap } from '@/components/eta/map-bottom-sheet'
 import { RouteBadge } from '@/components/eta/route-badge'
 import { Marquee } from '@/components/ui/marquee'
 import { EmptyState } from '@/components/eta/empty-state'
@@ -112,7 +104,7 @@ const TransitMap = dynamic(
   () => import('@/components/eta/transit-map').then((mod) => mod.TransitMap),
   {
     ssr: false,
-    loading: () => <div className="bg-surface-container ui-shimmer h-56 rounded-2xl" />,
+    loading: () => <div className="bg-surface-container ui-shimmer h-full w-full" />,
   }
 )
 
@@ -425,7 +417,7 @@ function RailPill({
       aria-hidden={!label}
       aria-label={label ?? undefined}
       title={label ?? undefined}
-      className={cn('flex min-h-16 flex-col rounded-full py-2', className)}
+      className={cn('flex flex-col rounded-full py-2', label ? 'min-h-16' : 'min-h-0', className)}
       style={{ backgroundColor: color, ...style }}
     >
       {label ? (
@@ -838,7 +830,7 @@ function KmbRouteStopList({
   }
 
   return (
-    <div key={listKey} className="space-y-3">
+    <div key={listKey} className="space-y-2 sm:space-y-3">
       {fareViewMode === 'byStop' && fareTable && fareStopIndices ? (
         <label className="bg-surface-container flex min-h-[44px] min-w-[12rem] flex-1 items-center gap-2 rounded-full px-3 py-1.5">
           <span className="text-on-surface-variant m3-label-md shrink-0">{t('kmb.fareFrom')}</span>
@@ -883,7 +875,10 @@ function KmbRouteStopList({
             <div
               key={`${rs.stopId}:${rs.seq}`}
               id={`kmb-route-stop-${rs.stopId}:${rs.seq}`}
-              className={cn('ui-cv-row min-w-0 scroll-mt-4 py-1', staggerClassForIndex(index))}
+              className={cn(
+                'ui-cv-row min-w-0 scroll-mt-4 py-0.5 sm:py-1',
+                staggerClassForIndex(index)
+              )}
               style={{ gridColumn: 3, gridRow: index + 1 }}
             >
               {renderStopCard(rs)}
@@ -901,7 +896,7 @@ function KmbRouteStopList({
               className="flex gap-2"
             >
               <SectionRail label={fareLabel} color={sectionColor} />
-              <div className="min-w-0 flex-1 space-y-2">
+              <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
                 {section.items.map((rs, itemIdx) => (
                   <div
                     key={`${rs.stopId}:${rs.seq}`}
@@ -1467,9 +1462,9 @@ export function KmbRoutesView({
     variantStops
   )
   const activeFareKey = currentVariant?.key ?? null
-  // Compact (non-desktop) drilldown only: hiding the map gives the stop list
-  // the full column height. Persists across route switches within the pane.
-  const [mapCollapsed, setMapCollapsed] = React.useState(false)
+  // Compact (non-desktop) drilldown only: sheet position over the full-bleed
+  // map. Persists across route switches within the pane.
+  const [sheetSnap, setSheetSnap] = React.useState<SheetSnap>('half')
   const [fareView, setFareView] = React.useState<{
     listKey: string
     mode: FareViewMode
@@ -1818,8 +1813,8 @@ export function KmbRoutesView({
     return (
       <div className="space-y-3">
         {!isRouteSelected ? (
-          <div className="card-m3 p-4">
-            <div className="m3-title-md mb-3">{t('common.routes')}</div>
+          <div>
+            <div className="m3-title-md mb-2 sm:mb-3">{t('common.routes')}</div>
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
                 <Search className="text-on-surface-variant absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
@@ -1890,11 +1885,11 @@ export function KmbRoutesView({
               ) : (
                 !loading &&
                 !error && (
-                  <div className="space-y-3 pb-1">
+                  <div className="space-y-2 pb-1 sm:space-y-3">
                     <div className="text-on-surface-variant m3-label-md" role="status">
                       {tWithParams('kmb.routesFound', { count: searchHits.length })}
                     </div>
-                    <div className="space-y-3">
+                    <div className="space-y-2 sm:space-y-3">
                       {visibleHits.map((hit, idx) => (
                         <RouteResultCard
                           key={hit.entry.key}
@@ -1933,11 +1928,32 @@ export function KmbRoutesView({
             </div>
           </div>
         ) : (
-          // Compact header, full-width map, stops in their own scroll: the
-          // column fills the viewport height and only the stop list scrolls.
-          <div className="bg-surface-container-lowest relative flex h-[calc(100dvh-10rem)] min-h-[480px] flex-col overflow-hidden rounded-3xl border border-[var(--outline-variant)]/15 shadow-sm">
-            <div className="bg-surface-container-lowest z-10 shrink-0 border-b border-[var(--outline-variant)]/15 px-3 pt-2 pb-2">
-              <div className="flex min-w-0 items-center gap-2">
+          // Full-bleed map with the route header and stops in a draggable
+          // bottom sheet: peek leaves only the handle, full covers the map.
+          <MapBottomSheet
+            lang={lang}
+            snap={sheetSnap}
+            onSnapChange={setSheetSnap}
+            contentId="kmb-route-sheet"
+            className="-mx-4 -mt-4 -mb-[calc(6.5rem+env(safe-area-inset-bottom,0px)+1px)] h-[calc(100dvh-3.5rem-1px)] min-h-[480px] sm:-mx-6 sm:-mt-6 sm:-mb-[calc(7rem+env(safe-area-inset-bottom,0px)+1px)]"
+            renderMap={(padding) => (
+              <TransitMap
+                lang={lang}
+                center={mapCenter}
+                markers={mapMarkers}
+                polylines={mapPolylines}
+                zoom={13}
+                fitKey={currentVariant?.key ?? null}
+                fitPadding={padding}
+                focusPoint={focusPoint}
+                onMarkerClick={handleMapStopClick}
+                ariaLabel={t('common.mapInteractive')}
+                className="h-full w-full rounded-none"
+              />
+            )}
+          >
+            <div className="bg-surface z-10 shrink-0 border-b border-[var(--outline-variant)]/15 px-2.5 pt-1.5 pb-1.5 sm:px-3 sm:pt-2 sm:pb-2">
+              <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -2014,52 +2030,13 @@ export function KmbRoutesView({
                   currentKey={currentVariant.key}
                   onSelect={setSelectedVariant}
                   showOperator={showOperatorInVariants}
-                  className="mt-1.5 w-full"
+                  className="mt-1 w-full sm:mt-1.5"
                 />
               )}
             </div>
 
-            {mapCollapsed ? (
-              <button
-                type="button"
-                onClick={() => setMapCollapsed(false)}
-                aria-expanded={false}
-                aria-controls="kmb-route-map"
-                className="bg-surface-container-lowest ui-press mx-3 mt-2 inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--outline-variant)]/40 px-4 transition-colors focus-visible:ring-2 focus-visible:outline-none"
-              >
-                <MapIcon className="h-5 w-5 shrink-0" aria-hidden />
-                <span className="m3-label-lg">{t('kmb.showMap')}</span>
-                <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
-              </button>
-            ) : (
-              <div id="kmb-route-map" className="relative h-56 shrink-0 sm:h-64">
-                <TransitMap
-                  lang={lang}
-                  center={mapCenter}
-                  markers={mapMarkers}
-                  polylines={mapPolylines}
-                  zoom={13}
-                  fitKey={currentVariant?.key ?? null}
-                  focusPoint={focusPoint}
-                  onMarkerClick={handleMapStopClick}
-                  ariaLabel={t('common.mapInteractive')}
-                  className="h-full w-full rounded-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setMapCollapsed(true)}
-                  aria-expanded={true}
-                  aria-controls="kmb-route-map"
-                  className="bg-surface-container-high/95 text-on-surface ui-press absolute right-2 bottom-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full py-2 pr-4 pl-3 shadow-md transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  <ChevronUp className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="m3-label-lg">{t('kmb.hideMap')}</span>
-                </button>
-              </div>
-            )}
-
-            <div className="flex min-h-0 flex-1 flex-col px-3 pt-2 pb-3">
-              <div className="m3-title-md mb-2 flex shrink-0 flex-wrap items-center gap-2 px-1">
+            <div className="flex min-h-0 flex-1 flex-col px-2.5 pt-1.5 pb-2 sm:px-3 sm:pt-2 sm:pb-3">
+              <div className="m3-title-md mb-1.5 flex shrink-0 flex-wrap items-center gap-2 px-0.5 sm:mb-2 sm:px-1">
                 <Clock className="h-5 w-5 shrink-0" />
                 {t('kmb.routeStops')}
                 {showFareToggle ? (
@@ -2075,7 +2052,7 @@ export function KmbRoutesView({
                   </span>
                 )}
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto pb-1">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]">
                 {variantStops.length === 0 ? (
                   <ResultsSkeleton />
                 ) : (
@@ -2100,7 +2077,7 @@ export function KmbRoutesView({
                 )}
               </div>
             </div>
-          </div>
+          </MapBottomSheet>
         )}
       </div>
     )

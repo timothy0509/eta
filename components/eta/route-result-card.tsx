@@ -69,7 +69,7 @@ export function RouteResultCard({
       onClick={onSelect}
       title={`${routeTitle} · ${operatorName}`}
       className={cn(
-        'ui-press bg-surface-container hover:bg-surface-container-high relative flex min-h-[64px] w-full overflow-hidden rounded-2xl py-4 pr-4 pl-5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
+        'ui-press bg-surface-container hover:bg-surface-container-high relative flex min-h-[56px] w-full overflow-hidden rounded-2xl py-3 pr-3 pl-4 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none sm:min-h-[64px] sm:py-4 sm:pr-4 sm:pl-5',
         staggerClassForIndex(index)
       )}
     >

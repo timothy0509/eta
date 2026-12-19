@@ -13,6 +13,8 @@ type Props = {
   color?: string
   className?: string
   flush?: boolean
+  /** Tighter header and panel padding for compact route-mode lists. */
+  dense?: boolean
   children: React.ReactNode
   panel: React.ReactNode
   toggleLabel: string
@@ -24,6 +26,7 @@ export function ExpandableEtaRow({
   color,
   className,
   flush,
+  dense,
   children,
   panel,
   toggleLabel,
@@ -33,8 +36,7 @@ export function ExpandableEtaRow({
   return (
     <div
       className={cn(
-        'bg-surface-container relative overflow-hidden rounded-2xl border border-[var(--outline-variant)]/10 shadow-sm',
-        'hover:bg-surface-container-high focus-within:ring-primary/30 focus-within:ring-2 focus-within:outline-none hover:shadow',
+        'bg-surface-container hover:bg-surface-container-high focus-within:ring-primary/30 relative overflow-hidden rounded-2xl border border-[var(--outline-variant)]/10 shadow-sm focus-within:ring-2 focus-within:outline-none hover:shadow',
         className
       )}
     >
@@ -55,7 +57,12 @@ export function ExpandableEtaRow({
         className="absolute inset-0 z-0 cursor-pointer"
       />
 
-      <div className={cn('pointer-events-none relative z-10', flush ? 'p-0' : 'py-3 pr-3 pl-4')}>
+      <div
+        className={cn(
+          'pointer-events-none relative z-10',
+          flush ? 'p-0' : dense ? 'py-2 pr-2.5 pl-3.5 sm:py-3 sm:pr-3 sm:pl-4' : 'py-3 pr-3 pl-4'
+        )}
+      >
         {children}
       </div>
 
@@ -71,7 +78,8 @@ export function ExpandableEtaRow({
         <div className="min-h-0 overflow-hidden">
           <div
             className={cn(
-              'ui-expand-inner pointer-events-none relative z-10 pr-3 pb-3 pl-4',
+              'ui-expand-inner pointer-events-none relative z-10',
+              dense ? 'pr-2.5 pb-2 pl-3.5 sm:pr-3 sm:pb-3 sm:pl-4' : 'pr-3 pb-3 pl-4',
               expanded ? 'translate-y-0' : '-translate-y-1.5'
             )}
           >

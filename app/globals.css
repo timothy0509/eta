@@ -392,11 +392,11 @@
 @keyframes ui-fade-up {
   0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.99);
+    transform: translateY(8px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -439,11 +439,11 @@
 @keyframes ui-pane-in {
   0% {
     opacity: 0;
-    transform: translateY(10px) scale(0.995);
+    transform: translateY(10px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -481,12 +481,13 @@
   }
 }
 
-@keyframes ui-shimmer-sweep {
-  0% {
-    transform: translateX(-100%);
-  }
+@keyframes ui-shimmer {
+  0%,
   100% {
-    transform: translateX(100%);
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
   }
 }
 
@@ -503,15 +504,15 @@
 
 @layer utilities {
   .ui-animate-in {
-    animation: ui-fade-up var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-fade-up var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-animate-in-fast {
-    animation: ui-fade-up var(--ui-dur-fast) var(--ui-ease-out) both;
+    animation: ui-fade-up var(--ui-dur-fast) var(--ui-ease-out) backwards;
   }
 
   .ui-animate-fade {
-    animation: ui-fade var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-fade var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-stagger-1 {
@@ -537,7 +538,7 @@
   /* Container stagger: first children fade up in sequence, rest appear at
      once so long lists stay cheap. Replaces framer-motion stagger. */
   .ui-stagger > * {
-    animation: ui-fade-up var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-fade-up var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-stagger > *:nth-child(2) {
@@ -561,7 +562,7 @@
   }
 
   .ui-stagger > *:nth-child(n + 7) {
-    animation: ui-fade var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-fade var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-lift {
@@ -589,56 +590,40 @@
   }
 
   .ui-pop {
-    animation: ui-soft-pop var(--ui-dur-fast) var(--ui-ease-out) both;
+    animation: ui-soft-pop var(--ui-dur-fast) var(--ui-ease-out) backwards;
   }
 
   .ui-pane-enter {
-    animation: ui-pane-in var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-pane-in var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-empty-in {
-    animation: ui-fade-up var(--ui-dur-slow) var(--ui-ease-out) both;
+    animation: ui-fade-up var(--ui-dur-slow) var(--ui-ease-out) backwards;
   }
 
   .ui-eta-tick {
-    animation: ui-eta-rise var(--ui-dur-fast) var(--ui-ease-out) both;
+    animation: ui-eta-rise var(--ui-dur-fast) var(--ui-ease-out) backwards;
     display: inline-block;
   }
 
   .ui-fav-pop {
-    animation: ui-fav-pop 320ms var(--ui-ease-spring) both;
+    animation: ui-fav-pop 320ms var(--ui-ease-spring) backwards;
   }
 
   .ui-chip-row-in {
-    animation: ui-chip-in var(--ui-dur-fast) var(--ui-ease-spring-soft) both;
+    animation: ui-chip-in var(--ui-dur-fast) var(--ui-ease-spring-soft) backwards;
     transform-origin: top center;
   }
 
   .ui-popover-in {
-    animation: ui-popover-in var(--ui-dur-fast) var(--ui-ease-out) both;
+    animation: ui-popover-in var(--ui-dur-fast) var(--ui-ease-out) backwards;
     transform-origin: top center;
   }
 
-  /* Sweep a highlight with transform instead of animating background-position,
-     which repainted every shimmer block on the main thread each frame. */
+  /* Opacity-only pulse on the compositor: no gradient repaint or sweep layer. */
   .ui-shimmer {
-    position: relative;
-    overflow: hidden;
     background-color: var(--surface-container-high);
-  }
-
-  .ui-shimmer::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: linear-gradient(
-      100deg,
-      transparent 35%,
-      color-mix(in srgb, var(--surface-container-highest) 85%, transparent) 50%,
-      transparent 65%
-    );
-    animation: ui-shimmer-sweep 1.4s linear infinite;
+    animation: ui-shimmer 1.6s ease-in-out infinite;
   }
 
   .ui-indicator-slide {
@@ -654,6 +639,7 @@
      class flips at toggle time so the transition runs in both
      directions while the grid rows animate. */
   .ui-expand-panel {
+    contain: layout paint;
     transition:
       grid-template-rows 320ms var(--ui-ease-spring-soft),
       opacity 220ms var(--ui-ease-out);
@@ -726,7 +712,7 @@
   .ui-fav-pop,
   .ui-chip-row-in,
   .ui-popover-in,
-  .ui-shimmer::after,
+  .ui-shimmer,
   .ui-spin,
   .live-pulse,
   .marquee-track,
@@ -735,11 +721,6 @@
   .animate-pulse,
   .animate-ping {
     animation: none !important;
-  }
-
-  .ui-shimmer::after {
-    animation: none !important;
-    opacity: 0;
   }
 
   .ui-stagger-1,

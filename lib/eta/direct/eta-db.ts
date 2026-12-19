@@ -18,7 +18,6 @@ import {
 } from '@/lib/eta/direct/eta-db-list'
 import {
   buildEtaDbIndexes,
-  computeRouteRegions,
   findRouteEntryByFamily,
   lookupRegion,
   normalizeBound,
@@ -286,23 +285,13 @@ export async function listKmbStops(): Promise<KmbStopSearchItem[]> {
   return kmbStops
 }
 
+let cachedKmbRoutes: { indexes: EtaDbIndexes; value: KmbRouteInfoLite[] } | null = null
+
 export async function listKmbRoutes(): Promise<KmbRouteInfoLite[]> {
-  const { kmbRouteListEntries } = await getEtaDbIndexes()
+  const indexes = await getEtaDbIndexes()
+  if (cachedKmbRoutes && cachedKmbRoutes.indexes === indexes) return cachedKmbRoutes.value
+  const { kmbRouteListEntries, regionIndex: regionsByFamily } = indexes
   const jointManifest = await loadJointRoutes()
-  // Regions need the stop-sharing components, which only exist after rows
-  // are built. Derive them from a light projection here.
-  const regionsByFamily = computeRouteRegions(
-    kmbRouteListEntries.flatMap((entry) =>
-      Array.from(new Set(entry.co.map((co) => String(co)))).flatMap((co) =>
-        (stopsForCo(entry, co) ?? []).map((stopId) => ({
-          co: co as AppCompany,
-          route: entry.route,
-          stopId,
-          gtfsId: normalizeGtfsId(entry.gtfsId),
-        }))
-      )
-    )
-  )
   const inferredJointRoutes = inferJointRouteNumbers(
     kmbRouteListEntries.map((entry) => ({
       co: entry.co,
@@ -312,7 +301,7 @@ export async function listKmbRoutes(): Promise<KmbRouteInfoLite[]> {
       serviceType: entry.serviceType,
     }))
   )
-  return kmbRouteListEntries.flatMap((entry, entryIndex) => {
+  const value = kmbRouteListEntries.flatMap((entry, entryIndex) => {
     const cos = Array.from(new Set(entry.co.map((co) => String(co)))).filter(
       (co) => isBusCompany(co as AppCompany) && stopsForCo(entry, co)?.length
     ) as AppCompany[]
@@ -352,6 +341,8 @@ export async function listKmbRoutes(): Promise<KmbRouteInfoLite[]> {
       routeEntry: entry,
     }))
   })
+  cachedKmbRoutes = { indexes, value }
+  return value
 }
 
 export async function listKmbRouteStops(): Promise<KmbRouteStopLite[]> {

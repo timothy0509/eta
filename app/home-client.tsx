@@ -327,7 +327,9 @@ export default function HomeClient() {
   }, [lang])
 
   React.useEffect(() => {
-    import('@/lib/eta/prefetch').then((mod) => mod.prefetchEtaDb()).catch(() => {})
+    import('@/lib/eta/prefetch')
+      .then((mod) => mod.prefetchEtaDb(useAppStore.getState().jointRouteInfoOperator))
+      .catch(() => {})
     registerServiceWorker()
   }, [])
 

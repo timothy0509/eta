@@ -1,18 +1,10 @@
 'use client'
 
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronUp,
-  Clock,
-  Info,
-  Map as MapIcon,
-  Search,
-  X,
-} from 'lucide-react'
+import { ChevronLeft, Clock, Info, Search, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import * as React from 'react'
 
+import { MapBottomSheet, type SheetSnap } from '@/components/eta/map-bottom-sheet'
 import { RouteBadge } from '@/components/eta/route-badge'
 import { Marquee } from '@/components/ui/marquee'
 import { EmptyState } from '@/components/eta/empty-state'
@@ -112,9 +104,7 @@ const TransitMap = dynamic(
   () => import('@/components/eta/transit-map').then((mod) => mod.TransitMap),
   {
     ssr: false,
-    loading: () => (
-      <div className="bg-surface-container ui-shimmer h-40 rounded-none sm:h-56 lg:rounded-2xl" />
-    ),
+    loading: () => <div className="bg-surface-container ui-shimmer h-full w-full" />,
   }
 )
 
@@ -1472,9 +1462,9 @@ export function KmbRoutesView({
     variantStops
   )
   const activeFareKey = currentVariant?.key ?? null
-  // Compact (non-desktop) drilldown only: hiding the map gives the stop list
-  // the full column height. Persists across route switches within the pane.
-  const [mapCollapsed, setMapCollapsed] = React.useState(false)
+  // Compact (non-desktop) drilldown only: sheet position over the full-bleed
+  // map. Persists across route switches within the pane.
+  const [sheetSnap, setSheetSnap] = React.useState<SheetSnap>('half')
   const [fareView, setFareView] = React.useState<{
     listKey: string
     mode: FareViewMode
@@ -1938,9 +1928,30 @@ export function KmbRoutesView({
             </div>
           </div>
         ) : (
-          // Compact header, full-width map, stops in their own scroll: the
-          // column fills the viewport height and only the stop list scrolls.
-          <div className="bg-surface relative flex h-[calc(100dvh-11rem-env(safe-area-inset-bottom,0px)-1px)] min-h-[480px] flex-col overflow-hidden">
+          // Full-bleed map with the route header and stops in a draggable
+          // bottom sheet: peek leaves only the handle, full covers the map.
+          <MapBottomSheet
+            lang={lang}
+            snap={sheetSnap}
+            onSnapChange={setSheetSnap}
+            contentId="kmb-route-sheet"
+            className="-mx-4 -my-4 h-[calc(100dvh-9rem-env(safe-area-inset-bottom,0px)-1px)] min-h-[480px] sm:-mx-6 sm:-my-6"
+            renderMap={(padding) => (
+              <TransitMap
+                lang={lang}
+                center={mapCenter}
+                markers={mapMarkers}
+                polylines={mapPolylines}
+                zoom={13}
+                fitKey={currentVariant?.key ?? null}
+                fitPadding={padding}
+                focusPoint={focusPoint}
+                onMarkerClick={handleMapStopClick}
+                ariaLabel={t('common.mapInteractive')}
+                className="h-full w-full rounded-none"
+              />
+            )}
+          >
             <div className="bg-surface z-10 shrink-0 border-b border-[var(--outline-variant)]/15 px-2.5 pt-1.5 pb-1.5 sm:px-3 sm:pt-2 sm:pb-2">
               <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                 <button
@@ -2024,45 +2035,6 @@ export function KmbRoutesView({
               )}
             </div>
 
-            {mapCollapsed ? (
-              <button
-                type="button"
-                onClick={() => setMapCollapsed(false)}
-                aria-expanded={false}
-                aria-controls="kmb-route-map"
-                className="bg-surface ui-press inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 border-b border-[var(--outline-variant)]/15 px-4 transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
-              >
-                <MapIcon className="h-5 w-5 shrink-0" aria-hidden />
-                <span className="m3-label-lg">{t('kmb.showMap')}</span>
-                <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
-              </button>
-            ) : (
-              <div id="kmb-route-map" className="relative h-40 shrink-0 sm:h-56">
-                <TransitMap
-                  lang={lang}
-                  center={mapCenter}
-                  markers={mapMarkers}
-                  polylines={mapPolylines}
-                  zoom={13}
-                  fitKey={currentVariant?.key ?? null}
-                  focusPoint={focusPoint}
-                  onMarkerClick={handleMapStopClick}
-                  ariaLabel={t('common.mapInteractive')}
-                  className="h-full w-full rounded-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setMapCollapsed(true)}
-                  aria-expanded={true}
-                  aria-controls="kmb-route-map"
-                  className="bg-surface-container-high/95 text-on-surface ui-press absolute right-2 bottom-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full py-2 pr-4 pl-3 shadow-md transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  <ChevronUp className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="m3-label-lg">{t('kmb.hideMap')}</span>
-                </button>
-              </div>
-            )}
-
             <div className="flex min-h-0 flex-1 flex-col px-2.5 pt-1.5 pb-2 sm:px-3 sm:pt-2 sm:pb-3">
               <div className="m3-title-md mb-1.5 flex shrink-0 flex-wrap items-center gap-2 px-0.5 sm:mb-2 sm:px-1">
                 <Clock className="h-5 w-5 shrink-0" />
@@ -2105,7 +2077,7 @@ export function KmbRoutesView({
                 )}
               </div>
             </div>
-          </div>
+          </MapBottomSheet>
         )}
       </div>
     )

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+      }
+      body {
+        font-family: var(--font-sans, system-ui, sans-serif);
+        color: var(--foreground, #1b1b1f);
+      }
+      .compare {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        align-items: start;
+      }
+      .panel {
+        min-width: 0;
+      }
+      .label {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .label strong {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .label span {
+        font-size: 12px;
+        color: var(--muted-foreground, #6b6f7a);
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 18px;
+        border: 1px solid var(--border, #d7dae2);
+        box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
+      }
+      dl {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 4px 12px;
+        margin: 10px 2px 0;
+        font-size: 12px;
+        line-height: 1.45;
+      }
+      dt {
+        color: var(--muted-foreground, #6b6f7a);
+      }
+      dd {
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        text-align: right;
+      }
+      @media (max-width: 520px) {
+        .compare {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="compare">
+      <section class="panel">
+        <div class="label">
+          <strong>Before</strong>
+          <span>Compact cards · 390 × 844</span>
+        </div>
+        <img
+          src="/home/timo/.t3/worktrees/eta/t3-0995c1f0-1601fdcdc4e58ceb/comparison/before.png"
+          alt="Route 214 mobile view with rounded stop cards"
+        />
+        <dl>
+          <dt>Map height</dt>
+          <dd>160 px</dd>
+          <dt>Stop list height</dt>
+          <dd>361 px</dd>
+          <dt>Stop row height</dt>
+          <dd>46 px</dd>
+          <dt>Fully visible stops</dt>
+          <dd>7 of 36</dd>
+        </dl>
+      </section>
+      <section class="panel">
+        <div class="label">
+          <strong>After</strong>
+          <span>Flat rows · 390 × 844</span>
+        </div>
+        <img
+          src="/home/timo/.t3/worktrees/eta/t3-0995c1f0-1601fdcdc4e58ceb/comparison/after.png"
+          alt="Route 214 mobile view with flat divided stop rows"
+        />
+        <dl>
+          <dt>Map height</dt>
+          <dd>160 px</dd>
+          <dt>Stop list height</dt>
+          <dd>379 px</dd>
+          <dt>Stop row height</dt>
+          <dd>45 px</dd>
+          <dt>Fully visible stops</dt>
+          <dd>8 of 36</dd>
+        </dl>
+      </section>
+    </div>
+  </body>
+</html>

@@ -36,7 +36,7 @@ export function RouteDrilldown({
   const { t } = useTranslations(lang)
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 sm:space-y-4">
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -47,7 +47,7 @@ export function RouteDrilldown({
         >
           <ChevronLeft className="h-5 w-5" aria-hidden />
         </button>
-        <div className="min-w-0 flex-1">{title}</div>
+        <div className="flex min-w-0 flex-1 items-center gap-2">{title}</div>
       </div>
 
       {loading ? (

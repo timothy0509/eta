@@ -235,6 +235,21 @@ const kmb: Record<string, TranslationEntry> = {
   hideList: { en: 'Hide list', tc: '隱藏列表', sc: '隐藏列表' },
   showMap: { en: 'Show map', tc: '顯示地圖', sc: '显示地图' },
   hideMap: { en: 'Hide map', tc: '隱藏地圖', sc: '隐藏地图' },
+  showRouteSheet: {
+    en: 'Show route details',
+    tc: '顯示路線詳情',
+    sc: '显示路线详情',
+  },
+  expandRouteSheet: {
+    en: 'Expand route details',
+    tc: '展開路線詳情',
+    sc: '展开路线详情',
+  },
+  collapseRouteSheet: {
+    en: 'Hide route details',
+    tc: '隱藏路線詳情',
+    sc: '隐藏路线详情',
+  },
   operatorsSelected: { en: '{count} operators', tc: '{count} 個營辦商', sc: '{count} 个营办商' },
   selectedStops: { en: 'Selected stops', tc: '已選車站', sc: '已选车站' },
   bus: { en: 'Bus', tc: '巴士', sc: '巴士' },

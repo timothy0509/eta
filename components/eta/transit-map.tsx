@@ -64,12 +64,37 @@ export type TransitMapProps = {
    * instead of following the center/zoom props.
    */
   fitKey?: string | null
+  /**
+   * Padding applied when fitting route bounds or flying to a focus point.
+   * Defaults to 48px on every side. Objects let a bottom sheet reserve the
+   * covered part of the map so fitted content stays visible above it.
+   */
+  fitPadding?: number | { top: number; right: number; bottom: number; left: number }
   /** Fly to this point when its identity changes (stop selection, follow mode). */
   focusPoint?: { lat: number; lng: number; zoom?: number } | null
   ariaLabel?: string
 }
 
 const DEFAULT_CENTER = { lat: 22.3193, lng: 114.1694 }
+const DEFAULT_FIT_PADDING = 48
+
+function normalizeFitPadding(padding: TransitMapProps['fitPadding']): {
+  top: number
+  right: number
+  bottom: number
+  left: number
+} {
+  if (typeof padding === 'number') {
+    return { top: padding, right: padding, bottom: padding, left: padding }
+  }
+  if (padding) return padding
+  return {
+    top: DEFAULT_FIT_PADDING,
+    right: DEFAULT_FIT_PADDING,
+    bottom: DEFAULT_FIT_PADDING,
+    left: DEFAULT_FIT_PADDING,
+  }
+}
 
 const EMPTY_MARKERS: MapMarker[] = []
 const EMPTY_POLYLINES: MapPolyline[] = []
@@ -364,6 +389,7 @@ export function TransitMap({
   userLocation,
   onMarkerClick,
   fitKey,
+  fitPadding,
   focusPoint,
   ariaLabel,
 }: TransitMapProps) {
@@ -401,6 +427,8 @@ export function TransitMap({
   }, [onMarkerClick])
 
   const styleSpec = React.useMemo(() => buildBaseMapStyle(theme, labelLang), [theme, labelLang])
+  const fitPaddingOptions = React.useMemo(() => normalizeFitPadding(fitPadding), [fitPadding])
+  const fitPaddingKey = `${fitPaddingOptions.top},${fitPaddingOptions.right},${fitPaddingOptions.bottom},${fitPaddingOptions.left}`
 
   React.useEffect(() => {
     let cancelled = false
@@ -547,8 +575,10 @@ export function TransitMap({
     const map = mapRef.current
     const maplibre = maplibreRef.current
     if (!map || !mapReady || !maplibre) return
-    if (fitKey === null || fitKey === undefined || fitKey === lastFitKeyRef.current) return
-    lastFitKeyRef.current = fitKey
+    if (fitKey === null || fitKey === undefined) return
+    const signature = `${fitKey}|${fitPaddingKey}`
+    if (signature === lastFitKeyRef.current) return
+    lastFitKeyRef.current = signature
     const bounds = new maplibre.LngLatBounds()
     let hasPoints = false
     for (const marker of dataRef.current.markers) {
@@ -561,8 +591,8 @@ export function TransitMap({
         hasPoints = true
       }
     }
-    if (hasPoints) map.fitBounds(bounds, { padding: 48, maxZoom: 14.5 })
-  }, [fitKey, mapReady, markers, polylines])
+    if (hasPoints) map.fitBounds(bounds, { padding: fitPaddingOptions, maxZoom: 14.5 })
+  }, [fitKey, fitPaddingKey, fitPaddingOptions, mapReady, markers, polylines])
 
   React.useEffect(() => {
     const map = mapRef.current
@@ -578,8 +608,9 @@ export function TransitMap({
       center: [focusPoint.lng, focusPoint.lat],
       zoom: focusPoint.zoom ?? map.getZoom(),
       duration: 600,
+      padding: fitPaddingOptions,
     })
-  }, [focusPoint, mapReady])
+  }, [fitPaddingKey, fitPaddingOptions, focusPoint, mapReady])
 
   const handlePointerDown = React.useCallback(() => {
     mapRef.current?.scrollZoom.enable()
@@ -602,8 +633,8 @@ export function TransitMap({
       )}
       <div
         ref={containerRef}
-        className="h-full w-full"
-        style={{ minHeight: '16rem', borderRadius: '1rem' }}
+        className="h-full w-full rounded-[inherit]"
+        style={{ minHeight: '16rem' }}
         onPointerDown={handlePointerDown}
         onMouseLeave={handleMouseLeave}
         role="application"

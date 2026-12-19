@@ -279,8 +279,8 @@ export function LrtRoutesView({
   const lineColor = selectedRoute ? getLineColor(selectedRoute.route) : LINE_COLOR_FALLBACK
 
   return (
-    <div className="card-m3 p-4">
-      <div className="m3-title-md text-on-surface mb-3 flex items-center gap-2">
+    <div className="lg:bg-surface-container-low lg:rounded-[1.5rem] lg:border lg:border-[var(--outline-variant)]/15 lg:p-4 lg:shadow-sm">
+      <div className="m3-title-md text-on-surface mb-2 flex items-center gap-2 lg:mb-3">
         <TramFront className="h-5 w-5" />
         {t('lrt.title')} · {t('common.routes')}
       </div>
@@ -304,7 +304,7 @@ export function LrtRoutesView({
             />
           )}
           {!loading && (!error || routes.length > 0) && routes.length > 0 && (
-            <StaggerList className="space-y-3">
+            <StaggerList className="space-y-2 sm:space-y-3">
               {routes.map((route, idx) => {
                 const color = getLineColor(route.route)
                 const fg = getReadableForeground(color)
@@ -321,7 +321,7 @@ export function LrtRoutesView({
                       staggerClassForIndex(idx)
                     )}
                   >
-                    <div className="flex items-center gap-4 p-4">
+                    <div className="flex items-center gap-3 p-3 sm:gap-4 sm:p-4">
                       <span
                         className={cn('m3-title-md rounded-xl px-3 py-1.5 shadow-sm', fg)}
                         style={{ backgroundColor: color }}
@@ -355,7 +355,7 @@ export function LrtRoutesView({
           title={
             <>
               <span
-                className="m3-title-md rounded-full px-4 py-2"
+                className="m3-title-md rounded-full px-3 py-1.5 sm:px-4 sm:py-2"
                 style={{
                   backgroundColor: lineColor,
                   color: getReadableForeground(lineColor) === 'text-white' ? '#fff' : '#000',
@@ -363,14 +363,14 @@ export function LrtRoutesView({
               >
                 {selectedRoute.route}
               </span>
-              <span className="text-on-surface-variant m3-body-md truncate">
+              <span className="text-on-surface-variant m3-body-md min-w-0 truncate">
                 {getRouteDestination(selectedRoute.dest, lang)}
               </span>
             </>
           }
         >
-          <div className="bg-surface-container rounded-2xl p-4">
-            <div className="m3-title-md text-on-surface mb-3 flex items-center gap-2">
+          <div className="lg:bg-surface-container lg:rounded-2xl lg:p-4">
+            <div className="m3-title-md text-on-surface mb-2 flex items-center gap-2 lg:mb-3">
               <MapPin className="h-5 w-5" />
               {t('lrt.stations')}
               <span className="text-on-surface-variant m3-body-md ml-auto">

@@ -336,8 +336,8 @@ export function MtrRoutesView({
   }, [])
 
   return (
-    <div className="card-m3 p-4">
-      <div className="m3-title-md text-on-surface mb-3 flex items-center gap-2">
+    <div className="lg:bg-surface-container-low lg:rounded-[1.5rem] lg:border lg:border-[var(--outline-variant)]/15 lg:p-4 lg:shadow-sm">
+      <div className="m3-title-md text-on-surface mb-2 flex items-center gap-2 lg:mb-3">
         <TrainFront className="h-5 w-5" />
         {t('mtr.lines')}
       </div>
@@ -375,7 +375,7 @@ export function MtrRoutesView({
                   }}
                   style={{ backgroundColor: color }}
                   className={cn(
-                    'ui-press rounded-2xl p-4 text-left shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:outline-none',
+                    'ui-press rounded-2xl p-3 text-left shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:outline-none sm:p-4',
                     staggerClassForIndex(idx),
                     fg
                   )}
@@ -397,7 +397,7 @@ export function MtrRoutesView({
           }}
           title={
             <span
-              className="m3-title-md rounded-full px-4 py-2"
+              className="m3-title-md rounded-full px-3 py-1.5 sm:px-4 sm:py-2"
               style={{
                 backgroundColor: lineColor,
                 color: getReadableForeground(lineColor) === 'text-white' ? '#fff' : '#000',
@@ -437,8 +437,8 @@ export function MtrRoutesView({
             </div>
           )}
 
-          <div className="bg-surface-container rounded-2xl p-4">
-            <div className="m3-title-md text-on-surface mb-3 flex items-center gap-2">
+          <div className="lg:bg-surface-container lg:rounded-2xl lg:p-4">
+            <div className="m3-title-md text-on-surface mb-2 flex items-center gap-2 lg:mb-3">
               <MapPin className="h-5 w-5" />
               {t('mtr.stations')}
               <span className="text-on-surface-variant m3-body-md ml-auto">

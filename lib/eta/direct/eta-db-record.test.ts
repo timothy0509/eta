@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ETA_DB_CACHE_KEY, ETA_DB_INDEX_KEY } from '@/lib/eta/cache/keys'
+import { ETA_DB_CACHE_KEY, ETA_DB_INDEX_KEY, LEGACY_ETA_DB_INDEX_KEY } from '@/lib/eta/cache/keys'
+import type { EtaDbIndexes } from '@/lib/eta/eta-db-index'
 
 const idbGet = vi.fn()
 const idbSet = vi.fn(async () => {})
@@ -56,7 +57,23 @@ describe('getEtaDbIndexes cache', () => {
     vi.clearAllMocks()
   })
 
-  it('builds indexes from the raw ETA DB and drops the legacy serialized index', async () => {
+  function emptyIndexes(): EtaDbIndexes {
+    return {
+      kmbRouteListEntries: [],
+      kmbStops: [],
+      kmbRouteStops: [],
+      mtrRoutes: [],
+      lrtRoutes: [],
+      stationToRouteIndex: new Map(),
+      routeStopSeqIndex: new Map(),
+      stopRoutesIndex: new Map(),
+      routeVariantIndex: new Map(),
+      regionIndex: new Map(),
+      regionByVariantKey: new Map(),
+    }
+  }
+
+  it('builds indexes from the raw ETA DB and persists the compact cache', async () => {
     const now = Date.now()
     const db = {
       holidays: [],
@@ -66,6 +83,7 @@ describe('getEtaDbIndexes cache', () => {
       serviceDayMap: {},
     }
     idbGet.mockImplementation(async (key: string) => {
+      if (key === ETA_DB_INDEX_KEY) return null
       if (key === ETA_DB_CACHE_KEY) {
         return {
           value: { db, md5: 'md5-1', fetchedAt: now },
@@ -81,9 +99,35 @@ describe('getEtaDbIndexes cache', () => {
 
     const { getEtaDbIndexes } = await import('./eta-db')
     const indexes = await getEtaDbIndexes()
+    await Promise.resolve()
 
     expect(indexes.kmbStops).toEqual([])
-    expect(idbGet).not.toHaveBeenCalledWith(ETA_DB_INDEX_KEY)
-    expect(idbDelete).toHaveBeenCalledWith(ETA_DB_INDEX_KEY)
+    expect(idbSet).toHaveBeenCalledWith(
+      ETA_DB_INDEX_KEY,
+      expect.objectContaining({ value: expect.objectContaining({ version: 2 }) })
+    )
+    expect(idbDelete).toHaveBeenCalledWith(LEGACY_ETA_DB_INDEX_KEY)
+  })
+
+  it('serves a fresh compact index without reading the raw ETA DB', async () => {
+    const now = Date.now()
+    const { serializeEtaDbIndexes } = await import('@/lib/eta/eta-db-index')
+    idbGet.mockImplementation(async (key: string) => {
+      if (key === ETA_DB_INDEX_KEY) {
+        return {
+          value: serializeEtaDbIndexes(emptyIndexes()),
+          createdAt: now,
+          expiresAt: now + 60_000,
+        }
+      }
+      throw new Error(`unexpected IDB read ${key}`)
+    })
+
+    const { getEtaDbIndexes } = await import('./eta-db')
+    const indexes = await getEtaDbIndexes()
+
+    expect(indexes.kmbStops).toEqual([])
+    expect(idbGet).toHaveBeenCalledWith(ETA_DB_INDEX_KEY)
+    expect(idbGet).not.toHaveBeenCalledWith(ETA_DB_CACHE_KEY)
   })
 })

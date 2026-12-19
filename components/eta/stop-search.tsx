@@ -49,8 +49,6 @@ type Props = {
   preferredJointOperator?: string | null
   /** Company whose stops show first; null keeps the upstream order. */
   preferredStopCompany?: StopOrderCompany | null
-  /** Notifies the pane so route-stop indexes can load only once search opens. */
-  onOpenChange?: (open: boolean) => void
 }
 
 type StopComputed = StopSearchDoc
@@ -108,16 +106,11 @@ export function StopSearch({
   stopCompaniesById,
   preferredJointOperator,
   preferredStopCompany = null,
-  onOpenChange,
 }: Props & { searchIndex?: StopSearchIndex }) {
   const [open, setOpen] = React.useState(false)
-  const handleOpenChange = React.useCallback(
-    (next: boolean) => {
-      setOpen(next)
-      onOpenChange?.(next)
-    },
-    [onOpenChange]
-  )
+  const handleOpenChange = React.useCallback((next: boolean) => {
+    setOpen(next)
+  }, [])
   const [query, setQuery] = React.useState('')
   const listId = React.useId()
   const { t } = useTranslations(lang)

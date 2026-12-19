@@ -136,6 +136,10 @@ describe('buildEtaDbIndexes isKmb derivation', () => {
     const roundTripped = deserializeEtaDbIndexes(serializeEtaDbIndexes(indexes))
     expect(roundTripped.kmbStops).toEqual(indexes.kmbStops)
     expect(roundTripped.kmbStops).toMatchObject([{ stopId: 'S3', isKmb: true }])
+    expect(roundTripped.kmbRouteStops).toEqual(indexes.kmbRouteStops)
+    expect(roundTripped.stopRoutesIndex).toEqual(indexes.stopRoutesIndex)
+    expect(roundTripped.stationToRouteIndex).toEqual(indexes.stationToRouteIndex)
+    expect(roundTripped.routeStopSeqIndex).toEqual(indexes.routeStopSeqIndex)
     expect(
       roundTripped.stopRoutesIndex
         .get('S3')
@@ -301,19 +305,21 @@ describe('buildEtaDbIndexes regions', () => {
     ).toBe('gmb|1|O|1|2006408')
   })
 
-  it('deserializes blobs written before region fields existed', () => {
-    const legacy = {
+  it('deserializes an empty compact blob', () => {
+    const empty = {
       kmbRouteListEntries: [],
       kmbStops: [],
       kmbRouteStops: [],
       mtrRoutes: [],
       lrtRoutes: [],
-      stationToRouteIndex: [],
-      routeStopSeqIndex: [],
-      stopRoutesIndex: [],
-      routeVariantIndex: [],
-    } as unknown as Parameters<typeof deserializeEtaDbIndexes>[0]
-    const indexes = deserializeEtaDbIndexes(legacy)
+      stationToRouteIndex: new Map(),
+      routeStopSeqIndex: new Map(),
+      stopRoutesIndex: new Map(),
+      routeVariantIndex: new Map(),
+      regionIndex: new Map(),
+      regionByVariantKey: new Map(),
+    }
+    const indexes = deserializeEtaDbIndexes(serializeEtaDbIndexes(empty))
     expect(indexes.regionIndex).toEqual(new Map())
     expect(indexes.regionByVariantKey).toEqual(new Map())
   })

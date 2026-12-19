@@ -273,73 +273,73 @@
 }
 
 /* Material 3 typography scale utilities */
-.m3-display-lg {
+@utility m3-display-lg {
   font-size: 57px;
   line-height: 64px;
   letter-spacing: -0.25px;
   font-weight: 400;
 }
-.m3-display-md {
+@utility m3-display-md {
   font-size: 45px;
   line-height: 52px;
   letter-spacing: 0px;
   font-weight: 400;
 }
-.m3-headline-lg {
+@utility m3-headline-lg {
   font-size: 32px;
   line-height: 40px;
   letter-spacing: 0px;
   font-weight: 400;
 }
-.m3-headline-md {
+@utility m3-headline-md {
   font-size: 28px;
   line-height: 36px;
   letter-spacing: 0px;
   font-weight: 400;
 }
-.m3-headline-sm {
+@utility m3-headline-sm {
   font-size: 24px;
   line-height: 32px;
   letter-spacing: 0px;
   font-weight: 400;
 }
-.m3-title-lg {
+@utility m3-title-lg {
   font-size: 22px;
   line-height: 28px;
   letter-spacing: 0px;
   font-weight: 400;
 }
-.m3-title-md {
+@utility m3-title-md {
   font-size: 16px;
   line-height: 24px;
   letter-spacing: 0.15px;
   font-weight: 500;
 }
-.m3-body-lg {
+@utility m3-body-lg {
   font-size: 16px;
   line-height: 24px;
   letter-spacing: 0.5px;
   font-weight: 400;
 }
-.m3-body-md {
+@utility m3-body-md {
   font-size: 14px;
   line-height: 20px;
   letter-spacing: 0.25px;
   font-weight: 400;
 }
-.m3-label-lg {
+@utility m3-label-lg {
   font-size: 14px;
   line-height: 20px;
   letter-spacing: 0.1px;
   font-weight: 500;
 }
-.m3-label-md {
+@utility m3-label-md {
   font-size: 12px;
   line-height: 16px;
   letter-spacing: 0.5px;
   font-weight: 500;
 }
-.m3-label-sm {
+@utility m3-label-sm {
   font-size: 11px;
   line-height: 16px;
   letter-spacing: 0.5px;

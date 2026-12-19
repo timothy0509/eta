@@ -481,12 +481,12 @@
   }
 }
 
-@keyframes ui-shimmer {
+@keyframes ui-shimmer-sweep {
   0% {
-    background-position: 200% 0;
+    transform: translateX(-100%);
   }
   100% {
-    background-position: -200% 0;
+    transform: translateX(100%);
   }
 }
 
@@ -568,7 +568,6 @@
     transition-property: transform;
     transition-duration: var(--ui-dur-fast);
     transition-timing-function: var(--ui-ease-out);
-    will-change: transform;
   }
 
   .ui-lift:hover {
@@ -583,7 +582,6 @@
     transition-property: transform;
     transition-duration: var(--ui-dur-fast);
     transition-timing-function: var(--ui-ease-out);
-    will-change: transform;
   }
 
   .ui-press:active {
@@ -621,24 +619,31 @@
     transform-origin: top center;
   }
 
+  /* Sweep a highlight with transform instead of animating background-position,
+     which repainted every shimmer block on the main thread each frame. */
   .ui-shimmer {
+    position: relative;
+    overflow: hidden;
     background-color: var(--surface-container-high);
+  }
+
+  .ui-shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
     background: linear-gradient(
       100deg,
-      color-mix(in srgb, var(--surface-container-high) 65%, transparent) 40%,
-      color-mix(in srgb, var(--surface-container-highest) 90%, transparent) 50%,
-      color-mix(in srgb, var(--surface-container-high) 65%, transparent) 60%
+      transparent 35%,
+      color-mix(in srgb, var(--surface-container-highest) 85%, transparent) 50%,
+      transparent 65%
     );
-    background-size: 200% 100%;
-    animation: ui-shimmer 1.4s linear infinite;
+    animation: ui-shimmer-sweep 1.4s linear infinite;
   }
 
   .ui-indicator-slide {
-    transition:
-      transform var(--ui-dur-md) var(--ui-ease-spring),
-      width var(--ui-dur-md) var(--ui-ease-spring),
-      height var(--ui-dur-md) var(--ui-ease-spring);
-    will-change: transform, width, height;
+    transition: transform var(--ui-dur-md) var(--ui-ease-spring);
+    will-change: transform;
   }
 
   .ui-chevron {
@@ -658,7 +663,6 @@
     transition:
       transform 280ms var(--ui-ease-spring-soft),
       opacity 200ms var(--ui-ease-out);
-    will-change: transform, opacity;
   }
 
   .ui-spin {
@@ -722,7 +726,7 @@
   .ui-fav-pop,
   .ui-chip-row-in,
   .ui-popover-in,
-  .ui-shimmer,
+  .ui-shimmer::after,
   .ui-spin,
   .live-pulse,
   .marquee-track,
@@ -731,6 +735,11 @@
   .animate-pulse,
   .animate-ping {
     animation: none !important;
+  }
+
+  .ui-shimmer::after {
+    animation: none !important;
+    opacity: 0;
   }
 
   .ui-stagger-1,

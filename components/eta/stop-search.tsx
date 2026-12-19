@@ -49,6 +49,8 @@ type Props = {
   preferredJointOperator?: string | null
   /** Company whose stops show first; null keeps the upstream order. */
   preferredStopCompany?: StopOrderCompany | null
+  /** Notifies the pane so route-stop indexes can load only once search opens. */
+  onOpenChange?: (open: boolean) => void
 }
 
 type StopComputed = StopSearchDoc
@@ -106,8 +108,16 @@ export function StopSearch({
   stopCompaniesById,
   preferredJointOperator,
   preferredStopCompany = null,
+  onOpenChange,
 }: Props & { searchIndex?: StopSearchIndex }) {
   const [open, setOpen] = React.useState(false)
+  const handleOpenChange = React.useCallback(
+    (next: boolean) => {
+      setOpen(next)
+      onOpenChange?.(next)
+    },
+    [onOpenChange]
+  )
   const [query, setQuery] = React.useState('')
   const listId = React.useId()
   const { t } = useTranslations(lang)
@@ -389,15 +399,15 @@ export function StopSearch({
       } else {
         onSelectStops(group.stops)
       }
-      setOpen(false)
+      handleOpenChange(false)
     },
-    [onSelectStop, onSelectStops]
+    [handleOpenChange, onSelectStop, onSelectStops]
   )
 
   return (
     <StationSearchCombobox
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={handleOpenChange}
       listId={listId}
       triggerLabel={selectedLabel}
       triggerPlaceholder={t('common.searchStopTrigger')}
@@ -415,7 +425,7 @@ export function StopSearch({
           value={`contains:${trimmedQuery}`}
           onSelect={() => {
             onSelectContains(trimmedQuery)
-            setOpen(false)
+            handleOpenChange(false)
           }}
           className="m3-body-md hover:bg-surface-container-high data-[selected=true]:bg-primary-container/20 mx-2 flex items-start gap-3 rounded-2xl px-3 py-3"
         >

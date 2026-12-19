@@ -164,12 +164,12 @@ export const TickingSoonestPill = React.memo(function TickingSoonestPill({
     return (
       <span
         className={cn(
-          'bg-primary-container text-on-primary-container flex items-center gap-1.5 rounded-full px-3 py-1',
+          'bg-primary-container text-on-primary-container flex items-center gap-1 rounded-full px-2.5 py-0.5 sm:gap-1.5 sm:px-3 sm:py-1',
           className
         )}
       >
         <LivePulse />
-        <span className="m3-label-lg">
+        <span className="m3-label-md sm:m3-label-lg">
           <EtaValue key={display} value={display} />
         </span>
       </span>

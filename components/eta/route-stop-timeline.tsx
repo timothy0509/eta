@@ -31,9 +31,9 @@ export function SoonestEtaPill({
 
   if (isArriving) {
     return (
-      <div className="bg-primary-container text-on-primary-container flex items-center gap-1.5 rounded-full px-3 py-1">
+      <div className="bg-primary-container text-on-primary-container flex items-center gap-1 rounded-full px-2.5 py-0.5 sm:gap-1.5 sm:px-3 sm:py-1">
         <LivePulse />
-        <span className="m3-label-lg">
+        <span className="m3-label-md sm:m3-label-lg">
           <EtaValue key={display} value={display} />
         </span>
       </div>
@@ -60,7 +60,7 @@ export function RouteStopTimeline({
   className?: string
 }) {
   return (
-    <div className={cn('space-y-2', className)}>
+    <div className={cn('space-y-1.5 sm:space-y-2', className)}>
       {React.Children.map(children, (child, idx) => (
         <div className={cn('ui-cv-row', staggerClassForIndex(idx))}>{child}</div>
       ))}
@@ -69,7 +69,7 @@ export function RouteStopTimeline({
 }
 
 function StopPanel({ children }: { children: React.ReactNode }) {
-  return <div className="space-y-2">{children}</div>
+  return <div className="space-y-1.5 sm:space-y-2">{children}</div>
 }
 
 /**
@@ -106,19 +106,21 @@ export function RouteStopCard({
   const hasSelect = Boolean(onSelect) && Boolean(selectLabel)
 
   const header = (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-2.5 sm:gap-3">
       {seq !== undefined && seq !== null ? (
         <span
           aria-hidden
-          className="bg-surface-container-high text-on-surface-variant font-tabular m3-label-lg flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+          className="bg-surface-container-high text-on-surface-variant font-tabular m3-label-lg flex h-7 w-7 shrink-0 items-center justify-center rounded-full sm:h-8 sm:w-8"
         >
           {seq}
         </span>
       ) : null}
-      <div className="min-w-0 flex-1 overflow-hidden">
-        <div className="m3-body-md text-on-surface truncate font-medium">{name}</div>
+      <div className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
+        <div className="m3-body-md text-on-surface min-w-0 flex-1 truncate font-medium">{name}</div>
         {subtitle && !isExpanded ? (
-          <div className="text-on-surface-variant m3-label-md truncate font-mono">{subtitle}</div>
+          <span className="text-on-surface-variant m3-label-sm max-w-[40%] shrink-0 truncate font-mono">
+            {subtitle}
+          </span>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
@@ -135,6 +137,7 @@ export function RouteStopCard({
       expanded={isExpanded}
       onToggle={onToggle}
       color={color}
+      dense
       panel={
         <StopPanel>
           {panel}

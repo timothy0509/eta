@@ -5,25 +5,20 @@ import type { AppCompany } from '@/lib/eta/companies'
 import type { LrtScheduleResponse } from '@/lib/eta/direct/lrt'
 import type { MtrScheduleResponse } from '@/lib/eta/mtr'
 import type { KmbStopSearchItem } from '@/lib/eta/types'
-import { isKmbStop } from '@/lib/eta/types'
 import type { KmbEtaEntryWithLeg, KmbRouteListEntry } from '@/lib/eta/direct/kmb'
 import {
   fetchKmbFares as fetchKmbFaresDirect,
   fetchKmbStopEtas as fetchKmbStopEtasDirect,
   getKmbRouteInfo,
   getKmbRouteList,
-  getKmbRouteStops,
-  getKmbStops,
 } from '@/lib/eta/direct/kmb'
 import {
   fetchLrtEtasForStop as fetchLrtEtasForStopDirect,
+  listKmbRouteStops,
+  listKmbStops,
   listMtrRoutes as listMtrRoutesDirect,
 } from '@/lib/eta/direct/eta-db'
-import {
-  KMB_ROUTE_STOPS_MAPPED_CACHE_KEY,
-  KMB_ROUTES_MAPPED_CACHE_KEY,
-  KMB_STOPS_MAPPED_CACHE_KEY,
-} from '@/lib/eta/cache/keys'
+import { KMB_ROUTES_MAPPED_CACHE_KEY } from '@/lib/eta/cache/keys'
 import { CACHE_POLICIES } from '@/lib/eta/cache/policy'
 import { getLrtSchedule } from '@/lib/eta/direct/lrt'
 import { fetchMtrSchedules as fetchMtrSchedulesDirect } from '@/lib/eta/direct/mtr'
@@ -127,36 +122,10 @@ async function fetchJsonDedupe<T>(
 export type { KmbEtaEntryWithLeg }
 
 export async function fetchKmbStops(): Promise<KmbStopSearchItem[]> {
-  const { value } = await getCachedValue<KmbStopSearchItem[]>({
-    key: KMB_STOPS_MAPPED_CACHE_KEY,
-    policyKey: 'kmbStaticList',
-    policy: CACHE_POLICIES.kmbStaticList,
-    fetcher: async () => {
-      const stops = await getKmbStops()
-
-      const toCoord = (value: unknown) => {
-        if (typeof value === 'string') {
-          if (!value.trim()) return Number.NaN
-          return Number(value)
-        }
-        if (typeof value === 'number') return value
-        return Number.NaN
-      }
-
-      return stops
-        .map((s) => ({
-          stopId: s.stop,
-          nameEn: (s.name_en ?? '').trim(),
-          nameTc: (s.name_tc ?? '').trim(),
-          nameSc: (s.name_sc ?? '').trim(),
-          lat: toCoord(s.lat),
-          lng: toCoord(s.long),
-          isKmb: isKmbStop(s),
-        }))
-        .filter((s) => s.stopId && s.nameEn && Number.isFinite(s.lat) && Number.isFinite(s.lng))
-    },
-  })
-  return value
+  // Stops already live on the ETA DB index. Going through getCachedValue
+  // here cloned and persisted a second multi-MB copy to IndexedDB that
+  // every app launch had to read back on the main thread.
+  return listKmbStops()
 }
 
 export async function fetchKmbRoutes(): Promise<KmbRouteListEntry[]> {
@@ -167,6 +136,12 @@ export async function fetchKmbRoutes(): Promise<KmbRouteListEntry[]> {
     fetcher: () => getKmbRouteList(),
   })
   return value
+}
+
+export async function fetchKmbRouteStops(): Promise<KmbRouteStopLite[]> {
+  // Same as stops: the mapped route-stop table is derived from the ETA DB
+  // index, so reading a second 18 MB cached copy on launch was pure waste.
+  return listKmbRouteStops()
 }
 
 export type KmbRouteStopLite = {
@@ -190,36 +165,6 @@ export type KmbRouteStopLite = {
   jointGroupKey?: string
   /** Other operators' stop ids at the same physical stop. */
   siblingStopIds?: string[]
-}
-
-export async function fetchKmbRouteStops(): Promise<KmbRouteStopLite[]> {
-  const { value } = await getCachedValue<KmbRouteStopLite[]>({
-    key: KMB_ROUTE_STOPS_MAPPED_CACHE_KEY,
-    policyKey: 'kmbStaticList',
-    policy: CACHE_POLICIES.kmbStaticList,
-    fetcher: async () => {
-      const routeStops = await getKmbRouteStops()
-
-      return routeStops
-        .map((entry) => ({
-          co: entry.co ?? 'kmb',
-          route: entry.route,
-          bound: entry.bound,
-          serviceType: String(entry.service_type),
-          seq: typeof entry.seq === 'string' ? Number(entry.seq) : entry.seq,
-          stopId: entry.stop,
-          gtfsId: String(entry.gtfsId ?? '').trim(),
-          region: String(entry.region ?? '').trim(),
-          operators: entry.operators ?? [entry.co ?? 'kmb'],
-          routeGroupKey: String(entry.routeGroupKey ?? '').trim(),
-          jointVariantKey: String(entry.jointVariantKey ?? '').trim(),
-          jointGroupKey: String(entry.jointGroupKey ?? '').trim(),
-          siblingStopIds: entry.siblingStopIds ?? [],
-        }))
-        .filter((entry) => entry.route && entry.stopId)
-    },
-  })
-  return value
 }
 
 export type KmbRouteInfoLite = {

@@ -18,12 +18,12 @@ export type StopOrderCompany = (typeof STOP_ORDER_COMPANIES)[number]
 
 export const DEFAULT_STOP_ORDER_COMPANY: StopOrderCompany | null = 'kmb'
 
+const STOP_ORDER_COMPANY_SET: ReadonlySet<string> = new Set(STOP_ORDER_COMPANIES)
+
 export function normalizeStopOrderCompany(value: unknown): StopOrderCompany | null {
   if (typeof value !== 'string') return null
   const normalized = value.trim().toLowerCase()
-  return (STOP_ORDER_COMPANIES as readonly string[]).includes(normalized)
-    ? (normalized as StopOrderCompany)
-    : null
+  return STOP_ORDER_COMPANY_SET.has(normalized) ? (normalized as StopOrderCompany) : null
 }
 
 const LWB_ROUTES: ReadonlySet<string> = new Set(

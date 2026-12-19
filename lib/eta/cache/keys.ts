@@ -1,16 +1,12 @@
 export const ETA_DB_CACHE_KEY = 'hk-bus-eta:db'
 export const ETA_DB_MD5_KEY = 'hk-bus-eta:md5'
-// v6: indexes carry both the LWB company split (TD GTFS operator
-// classification) and the joint KMB/CTB route merge. Bumped past both v3
-// (main) and v5 (PR) so neither stale shape is read.
+// Legacy key for the serialized ETA DB index (~140 MB structured clone).
+// Kept so startup can delete the old record from existing installs; indexes
+// are rebuilt from the raw ETA DB snapshot instead of read back from disk.
 export const ETA_DB_INDEX_KEY = 'hk-bus-eta:db-index:v6'
-export const KMB_STOPS_CACHE_KEY = 'kmb:stops:v4'
-export const KMB_STOPS_MAPPED_CACHE_KEY = 'kmb:stops:mapped:v3'
-// Direct-layer raw caches (lib/eta/direct/kmb.ts). The client layer wraps
-// these into the `:mapped:` keys below, so both layers must bump together.
-export const KMB_ROUTE_STOPS_CACHE_KEY = 'kmb:route-stops:v4'
+// Direct-layer raw cache for the route list (lib/eta/direct/kmb.ts). The
+// client layer wraps it into the `:mapped:` key below, so both bump together.
 export const KMB_ROUTES_CACHE_KEY = 'kmb:routes:v4'
-export const KMB_ROUTE_STOPS_MAPPED_CACHE_KEY = 'kmb:route-stops:mapped:v5'
 export const KMB_ROUTES_MAPPED_CACHE_KEY = 'kmb:routes:mapped:v5'
 
 export function kmbStopEtaKey(

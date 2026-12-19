@@ -1,7 +1,7 @@
 import { fetchEtas } from 'hk-bus-eta'
 import type { Company, Eta, EtaDb, RouteListEntry } from 'hk-bus-eta'
 
-import { idbGet, idbSet } from '@/lib/eta/cache/idb'
+import { idbDelete, idbGet, idbSet } from '@/lib/eta/cache/idb'
 import {
   ETA_DB_CACHE_KEY,
   ETA_DB_INDEX_KEY,
@@ -25,13 +25,10 @@ import {
   normalizeStopId,
   pickPrimaryOperator,
   routeVariantKey,
-  serializeEtaDbIndexes,
-  deserializeEtaDbIndexes,
   type EtaDbIndexes,
   type KmbRouteInfoLite,
   type KmbRouteStopLite,
   type KmbStopSearchItem,
-  type SerializedEtaDbIndexes,
   type StopRouteEntry,
 } from '@/lib/eta/eta-db-index'
 import { fetchJson, getAdaptiveConcurrency, withUpstreamTimeout } from '@/lib/eta/http'
@@ -234,11 +231,8 @@ export async function getEtaDbMd5Cached(): Promise<string> {
 }
 
 export async function getEtaDbIndexes(): Promise<EtaDbIndexes> {
-  const [db, md5, jointRoutes] = await Promise.all([
-    getEtaDbCached(),
-    getEtaDbMd5Cached(),
-    loadJointRoutes(),
-  ])
+  const [record, jointRoutes] = await Promise.all([getEtaDbRecord(), loadJointRoutes()])
+  const md5 = record.md5
 
   if (cachedIndexes && cachedIndexes.md5 === md5) {
     return cachedIndexes.value
@@ -250,25 +244,16 @@ export async function getEtaDbIndexes(): Promise<EtaDbIndexes> {
 
   inFlightIndexes = (async () => {
     try {
-      // Try loading pre-built indexes from IDB
-      const stored = await idbGet<SerializedEtaDbIndexes>(ETA_DB_INDEX_KEY)
-      if (stored?.value && isFresh(stored)) {
-        const indexes = deserializeEtaDbIndexes(stored.value)
-        cachedIndexes = { md5, value: indexes }
-        return indexes
-      }
-
-      // Rebuild from scratch
-      const value = await buildEtaDbIndexes(db, {
+      // The serialized index used to be persisted to IndexedDB. Its
+      // structured clone was ~140 MB and blocked the main thread for
+      // hundreds of ms on every app launch, so the derived maps are rebuilt
+      // from the cached raw ETA DB instead (a few MB, built in chunks).
+      void idbDelete(ETA_DB_INDEX_KEY).catch(() => {})
+      const value = await buildEtaDbIndexes(record.db, {
         busCompanies: BUS_COMPANIES,
         jointRoutes,
       })
       cachedIndexes = { md5, value }
-
-      // Persist to IDB (fire-and-forget)
-      const meta = createMetaForPolicy(ETA_DB_POLICY)
-      idbSet(ETA_DB_INDEX_KEY, { value: serializeEtaDbIndexes(value), ...meta }).catch(() => {})
-
       return value
     } finally {
       inFlightIndexes = null

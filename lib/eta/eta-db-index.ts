@@ -574,7 +574,7 @@ function yieldToMain(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-const CHUNK_SIZE = 500
+const CHUNK_SIZE = 200
 
 type StopPoint = { lat: number; lng: number }
 
@@ -709,8 +709,19 @@ const EMPTY_JOINT_META: Omit<JointStopMeta, 'operators'> = {
   siblingStopIds: [],
 }
 
-function jointMetaFor(meta: JointStopMeta | undefined, co: string): JointStopMeta {
-  if (meta) return meta
+type RoutePlan = {
+  entry: RouteListEntry
+  entryIndex: number
+  cos: AppCompany[]
+  operators: string[]
+  routeGroupKey: string
+  joint: boolean
+  jointVariantKey: string
+  jointMetaByCo: Map<string, JointStopMeta[]>
+}
+
+/** Shared fallback for non-joint rows; loops only replace its operators per co. */
+function nonJointMeta(co: string): JointStopMeta {
   return { ...EMPTY_JOINT_META, operators: [co] }
 }
 
@@ -727,6 +738,8 @@ export async function buildEtaDbIndexes(
     const lng = Number(stop.location?.lng)
     if (id && Number.isFinite(lat) && Number.isFinite(lng)) stopCoords.set(id, { lat, lng })
   }
+
+  await yieldToMain()
 
   const busCompanySet = new Set<AppCompany>(busCompanies)
   const kmbRouteListEntries = Object.values(db.routeList)
@@ -747,7 +760,10 @@ export async function buildEtaDbIndexes(
     }))
   )
 
-  const plans = kmbRouteListEntries.map((entry, entryIndex) => {
+  const plans: RoutePlan[] = []
+  for (let i = 0; i < kmbRouteListEntries.length; i += 1) {
+    const entry = kmbRouteListEntries[i]!
+    const entryIndex = i
     const cos = Array.from(new Set(entry.co.map((co) => String(co)))).filter(
       (co) => busCompanySet.has(co as AppCompany) && (stopsForCo(entry, co)?.length ?? 0) > 0
     ) as AppCompany[]
@@ -765,18 +781,7 @@ export async function buildEtaDbIndexes(
         : ''
     const routeGroupKey = jointRouteGroupKey(jointRoutes, entry.route, matchCos) || inferredGroup
     const jointVariantKey = joint ? jointVariantKeyForEntry(entryIndex) : ''
-    const jointMetaByCo = joint
-      ? buildJointStopMetas(entry, jointVariantKey, jointOperators, stopCoords)
-      : new Map(
-          cos.map((co) => [
-            co,
-            (stopsForCo(entry, co) ?? []).map((_, _index) => ({
-              ...EMPTY_JOINT_META,
-              operators: [co],
-            })),
-          ])
-        )
-    return {
+    plans.push({
       entry,
       entryIndex,
       cos,
@@ -784,16 +789,21 @@ export async function buildEtaDbIndexes(
       routeGroupKey,
       joint,
       jointVariantKey,
-      jointMetaByCo,
-    }
-  })
+      // Non-joint routes need no per-stop metadata. Allocating one object per
+      // stop here built ~77k throwaway records during startup.
+      jointMetaByCo: joint
+        ? buildJointStopMetas(entry, jointVariantKey, jointOperators, stopCoords)
+        : new Map(),
+    })
+    if ((i + 1) % 500 === 0) await yieldToMain()
+  }
 
   // Some joint route numbers (101R) arrive as two separate one-operator
   // entries instead of one entry with two stop arrays. Pair those entries
   // by route group, service type and normalized termini so their stops still
   // fan out to both operators. KMB-family matching treats `lwb` as `kmb`
   // so LWB+CTB pairs (S1/R8) still meet, while rows keep actual companies.
-  const crossPairCandidates = new Map<string, typeof plans>()
+  const crossPairCandidates = new Map<string, RoutePlan[]>()
   for (const plan of plans) {
     if (!plan.routeGroupKey || plan.joint || plan.cos.length !== 1) continue
     const matchCo = toJointMatchCo(plan.cos[0] ?? '')
@@ -816,6 +826,8 @@ export async function buildEtaDbIndexes(
     crossPairCandidates.set(key, list)
   }
 
+  await yieldToMain()
+
   let crossPairIndex = 0
   for (const list of crossPairCandidates.values()) {
     const kmbPlan = list.find((plan) => toJointMatchCo(plan.cos[0] ?? '') === 'kmb')
@@ -834,6 +846,14 @@ export async function buildEtaDbIndexes(
       plan.operators = pairOperators
       plan.jointVariantKey = jointVariantKey
     }
+    const makeMeta = (co: string) => () => ({
+      operators: [co],
+      jointVariantKey: '',
+      jointGroupKey: '',
+      siblingStopIds: [],
+    })
+    kmbPlan.jointMetaByCo.set(kmbCo, kmbStops.map(makeMeta(kmbCo)))
+    ctbPlan.jointMetaByCo.set(ctbCo, ctbStops.map(makeMeta(ctbCo)))
     // Pair stops with the same coordinate guard as same-entry joints:
     // same index only when co-located, else nearest unused stop within
     // the match radius. Pure index pairing attributes the sibling's ETAs
@@ -877,16 +897,16 @@ export async function buildEtaDbIndexes(
       usedCtb.add(matchIndex)
       const jointGroupKey = `${jointVariantKey}:${paired}`
       paired += 1
-      const kmbMeta = kmbPlan.jointMetaByCo.get(kmbCo)
-      const ctbMeta = ctbPlan.jointMetaByCo.get(ctbCo)
-      if (!kmbMeta || !ctbMeta) continue
-      kmbMeta[index] = {
+      const kmbMetas = kmbPlan.jointMetaByCo.get(kmbCo)
+      const ctbMetas = ctbPlan.jointMetaByCo.get(ctbCo)
+      if (!kmbMetas || !ctbMetas) continue
+      kmbMetas[index] = {
         operators: pairOperators,
         jointVariantKey,
         jointGroupKey,
         siblingStopIds: [ctbStop],
       }
-      ctbMeta[matchIndex] = {
+      ctbMetas[matchIndex] = {
         operators: pairOperators,
         jointVariantKey,
         jointGroupKey,
@@ -895,18 +915,22 @@ export async function buildEtaDbIndexes(
     }
   }
 
+  await yieldToMain()
+
   const routeStopSeqIndex = new Map<string, number>()
   const kmbRouteStops: KmbRouteStopLite[] = []
-  for (const plan of plans) {
+  for (let planIndex = 0; planIndex < plans.length; planIndex += 1) {
+    const plan = plans[planIndex]!
     const { entry, cos, jointMetaByCo } = plan
     for (const co of cos) {
       const stops = stopsForCo(entry, co) ?? []
       const bound = normalizeBound((entry.bound as Record<string, string | undefined>)[co])
       const gtfsId = normalizeGtfsId(entry.gtfsId)
       const metas = jointMetaByCo.get(co) ?? []
+      const fallbackMeta = nonJointMeta(co)
       for (let idx = 0; idx < stops.length; idx += 1) {
         const normalizedStopId = normalizeStopId(stops[idx])
-        const meta = jointMetaFor(metas[idx], co)
+        const meta = metas[idx] ?? fallbackMeta
         const seqKey = routeStopSeqKey({
           co,
           route: entry.route,
@@ -935,7 +959,10 @@ export async function buildEtaDbIndexes(
         })
       }
     }
+    if ((planIndex + 1) % 250 === 0) await yieldToMain()
   }
+
+  await yieldToMain()
 
   // Region labels merge gtfsIds that share stops (branches/short workings)
   // and split disjoint ones (same GMB number in different regions).
@@ -1016,11 +1043,12 @@ export async function buildEtaDbIndexes(
         regionByVariantKey.set(variantKey, familyRegion)
       }
       const metas = jointMetaByCo.get(co) ?? []
+      const fallbackMeta = nonJointMeta(co)
       for (let idx = 0; idx < stops.length; idx++) {
         const stopId = stops[idx]
         const key = normalizeStopId(stopId)
         if (!key) continue
-        const meta = jointMetaFor(metas[idx], co)
+        const meta = metas[idx] ?? fallbackMeta
         const candidateKey = variantKey
         const seen = stationToRouteDedup.get(key) ?? new Set<string>()
         if (!seen.has(candidateKey)) {

@@ -184,7 +184,6 @@ export function KmbPane({
   const setKmbRouteStops = usePaneStore((s) => s.setKmbRouteStops)
   const [loadingRouteStops, setLoadingRouteStops] = React.useState(false)
   const [routeStopsError, setRouteStopsError] = React.useState<string | null>(null)
-  const [stopSearchOpen, setStopSearchOpen] = React.useState(false)
 
   const [kmbRouteInfos, setKmbRouteInfos] = React.useState<Record<string, KmbRouteInfoLite>>({})
 
@@ -304,21 +303,7 @@ export function KmbPane({
     }
   }, [onStopsChange])
 
-  // Route-stop rows and the badge/company indexes built from them are only
-  // needed once the stop picker opens or a stop selection exists. Loading
-  // them on mount meant every launch built three indexes over ~78k rows
-  // while the entrance animations were still running. Warm them shortly
-  // after the stop list renders so the first search open is still instant.
-  const [routeStopsPreload, setRouteStopsPreload] = React.useState(false)
   React.useEffect(() => {
-    if (kmbStops.length === 0 || kmbRouteStops.length > 0 || routeStopsPreload) return
-    const id = window.setTimeout(() => setRouteStopsPreload(true), 300)
-    return () => window.clearTimeout(id)
-  }, [kmbStops.length, kmbRouteStops.length, routeStopsPreload])
-
-  const shouldLoadRouteStops = stopSearchOpen || kmbDraftStopSelection != null || routeStopsPreload
-  React.useEffect(() => {
-    if (!shouldLoadRouteStops || kmbRouteStops.length > 0) return
     let cancelled = false
 
     const load = async () => {
@@ -340,7 +325,7 @@ export function KmbPane({
     return () => {
       cancelled = true
     }
-  }, [shouldLoadRouteStops, kmbRouteStops.length, setKmbRouteStops])
+  }, [setKmbRouteStops])
 
   const availableStopIdsForFilter = React.useMemo(() => {
     if (!kmbDraftStopSelection) return [] as string[]
@@ -1120,7 +1105,6 @@ export function KmbPane({
         stopCompaniesById={stopCompaniesById}
         preferredJointOperator={jointRouteInfoOperator}
         preferredStopCompany={preferredStopCompany}
-        onOpenChange={setStopSearchOpen}
         value={kmbDraftStopSelection}
         onSelectStop={(stop) => {
           setKmbDraftStopSelection({ type: 'stop', stopId: stop.stopId })

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { idbDelete } from '@/lib/eta/cache/idb'
-import { KMB_ROUTES_MAPPED_CACHE_KEY } from '@/lib/eta/cache/keys'
+import { KMB_ROUTES_MAPPED_CACHE_KEY, KMB_STOPS_MAPPED_CACHE_KEY } from '@/lib/eta/cache/keys'
 import {
   fetchKmbRouteInfo,
   fetchKmbRoutes,
@@ -71,15 +71,27 @@ function emptyStopEtas(): DirectKmbStopEtasResponse {
 }
 
 async function clearMappedKeys() {
-  await idbDelete(KMB_ROUTES_MAPPED_CACHE_KEY).catch(() => false)
+  await Promise.all(
+    [KMB_STOPS_MAPPED_CACHE_KEY, KMB_ROUTES_MAPPED_CACHE_KEY].map((key) =>
+      idbDelete(key).catch(() => false)
+    )
+  )
 }
 
 describe('fetchKmbStops', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     mockListKmbStops.mockReset()
+    mockGetCachedValue.mockReset()
+    await clearMappedKeys()
+    mockGetCachedValue.mockImplementation(async ({ fetcher }) => ({
+      value: await (fetcher as () => Promise<never>)(),
+      cached: false,
+      stale: false,
+      ageMs: null,
+    }))
   })
 
-  it('returns the ETA DB stop list directly without a second cache layer', async () => {
+  it('serves stops through the persisted mapped-list cache', async () => {
     mockListKmbStops.mockResolvedValue([
       {
         stopId: 'A',
@@ -95,7 +107,12 @@ describe('fetchKmbStops', () => {
     const stops = await fetchKmbStops()
 
     expect(stops).toMatchObject([{ stopId: 'A', isKmb: true }])
-    expect(mockListKmbStops).toHaveBeenCalledTimes(1)
+    expect(mockGetCachedValue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: KMB_STOPS_MAPPED_CACHE_KEY,
+        policyKey: 'kmbStaticList',
+      })
+    )
   })
 })
 

@@ -1,9 +1,13 @@
 export const ETA_DB_CACHE_KEY = 'hk-bus-eta:db'
 export const ETA_DB_MD5_KEY = 'hk-bus-eta:md5'
-// Legacy key for the serialized ETA DB index (~140 MB structured clone).
-// Kept so startup can delete the old record from existing installs; indexes
-// are rebuilt from the raw ETA DB snapshot instead of read back from disk.
-export const ETA_DB_INDEX_KEY = 'hk-bus-eta:db-index:v6'
+// Compact serialized ETA DB index (version 2 columnar layout).
+export const ETA_DB_INDEX_KEY = 'hk-bus-eta:db-index:v7'
+// Old v6 serialized the derived maps with duplicated entries (~140 MB).
+// Startup deletes this record once so existing installs reclaim the space.
+export const LEGACY_ETA_DB_INDEX_KEY = 'hk-bus-eta:db-index:v6'
+// Persisted mapped stop list. This is what lets a warm launch paint the
+// stop picker without waiting for the full ETA DB index rebuild.
+export const KMB_STOPS_MAPPED_CACHE_KEY = 'kmb:stops:mapped:v3'
 // Direct-layer raw cache for the route list (lib/eta/direct/kmb.ts). The
 // client layer wraps it into the `:mapped:` key below, so both bump together.
 export const KMB_ROUTES_CACHE_KEY = 'kmb:routes:v4'

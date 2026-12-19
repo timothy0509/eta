@@ -14,11 +14,12 @@ import {
 } from '@/lib/eta/direct/kmb'
 import {
   fetchLrtEtasForStop as fetchLrtEtasForStopDirect,
+  getEtaDbIndexes,
   listKmbRouteStops,
   listKmbStops,
   listMtrRoutes as listMtrRoutesDirect,
 } from '@/lib/eta/direct/eta-db'
-import { KMB_ROUTES_MAPPED_CACHE_KEY } from '@/lib/eta/cache/keys'
+import { KMB_ROUTES_MAPPED_CACHE_KEY, KMB_STOPS_MAPPED_CACHE_KEY } from '@/lib/eta/cache/keys'
 import { CACHE_POLICIES } from '@/lib/eta/cache/policy'
 import { getLrtSchedule } from '@/lib/eta/direct/lrt'
 import { fetchMtrSchedules as fetchMtrSchedulesDirect } from '@/lib/eta/direct/mtr'
@@ -122,10 +123,16 @@ async function fetchJsonDedupe<T>(
 export type { KmbEtaEntryWithLeg }
 
 export async function fetchKmbStops(): Promise<KmbStopSearchItem[]> {
-  // Stops already live on the ETA DB index. Going through getCachedValue
-  // here cloned and persisted a second multi-MB copy to IndexedDB that
-  // every app launch had to read back on the main thread.
-  return listKmbStops()
+  // Warm launches paint from the persisted stop list, then join the compact
+  // index load so the first stop pick/search never stalls on ETA data.
+  const { value, cached } = await getCachedValue<KmbStopSearchItem[]>({
+    key: KMB_STOPS_MAPPED_CACHE_KEY,
+    policyKey: 'kmbStaticList',
+    policy: CACHE_POLICIES.kmbStaticList,
+    fetcher: () => listKmbStops(),
+  })
+  if (cached) await getEtaDbIndexes()
+  return value
 }
 
 export async function fetchKmbRoutes(): Promise<KmbRouteListEntry[]> {

@@ -427,7 +427,7 @@ function RailPill({
       aria-hidden={!label}
       aria-label={label ?? undefined}
       title={label ?? undefined}
-      className={cn('flex min-h-16 flex-col rounded-full py-2', className)}
+      className={cn('flex flex-col rounded-full py-2', label ? 'min-h-16' : 'min-h-0', className)}
       style={{ backgroundColor: color, ...style }}
     >
       {label ? (
@@ -1940,7 +1940,7 @@ export function KmbRoutesView({
         ) : (
           // Compact header, full-width map, stops in their own scroll: the
           // column fills the viewport height and only the stop list scrolls.
-          <div className="bg-surface relative flex h-[calc(100dvh-9rem)] min-h-[480px] flex-col overflow-hidden">
+          <div className="bg-surface relative flex h-[calc(100dvh-11rem-env(safe-area-inset-bottom,0px)-1px)] min-h-[480px] flex-col overflow-hidden">
             <div className="bg-surface z-10 shrink-0 border-b border-[var(--outline-variant)]/15 px-2.5 pt-1.5 pb-1.5 sm:px-3 sm:pt-2 sm:pb-2">
               <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                 <button
@@ -2080,7 +2080,7 @@ export function KmbRoutesView({
                   </span>
                 )}
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto pb-1">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1">
                 {variantStops.length === 0 ? (
                   <ResultsSkeleton />
                 ) : (

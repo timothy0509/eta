@@ -266,6 +266,9 @@ describe('KmbRoutesView desktop map padding', () => {
     render(<KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} autoRefreshSeconds={0} />)
     await settle()
 
+    const panel = screen.getByTestId('kmb-desktop-panel')
+    const panelRightEdge = parseFloat(panel.style.left) + parseFloat(panel.style.width)
+
     expect(transitMapSpy.props).not.toBeNull()
     const padding = transitMapSpy.props?.fitPadding as {
       top: number
@@ -273,7 +276,7 @@ describe('KmbRoutesView desktop map padding', () => {
       bottom: number
       left: number
     }
-    expect(padding.left - padding.right).toBe(16 + 400)
+    expect(padding.left - padding.right).toBe(panelRightEdge)
     expect(padding.top).toBe(padding.bottom)
   })
 })

@@ -393,25 +393,36 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
   const routeHeader = ({ showEta, showSubtitle }: { showEta: boolean; showSubtitle: boolean }) => (
     <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <RouteBadge route={route} company={co} size="lg" />
+        <span
+          className="inline-flex shrink-0 transition-transform duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none"
+          style={{ transform: showSubtitle ? undefined : 'translateY(-2px)' }}
+        >
+          <RouteBadge route={route} company={co} size="lg" />
+        </span>
         <div className="min-w-0 flex-1 overflow-hidden">
           <span className="sr-only">
             {isJoint && first?.co
               ? `${operatorName}, ${formatOperatorLabel(first.co, lang)} ${formatEtaOrdinals(1, lang)}`
               : operatorName}
           </span>
-          <Marquee
-            title={typeof label === 'string' ? label : undefined}
-            className="text-on-surface m3-body-md min-w-0 flex-1 font-medium"
+          <div
+            className="transition-transform duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none"
+            style={{ transform: showSubtitle ? undefined : 'translateY(7px)' }}
           >
-            {label || t('common.route')}
-          </Marquee>
+            <Marquee
+              title={typeof label === 'string' ? label : undefined}
+              className="text-on-surface m3-body-md min-w-0 flex-1 font-medium"
+            >
+              {label || t('common.route')}
+            </Marquee>
+          </div>
           {fareCodeNode ? (
             <div
               className={cn(
-                'pt-0.5 transition-opacity duration-200 ease-[var(--ui-ease-out)]',
+                'pt-0.5 transition-[opacity,transform] duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none',
                 showSubtitle ? 'opacity-100' : 'pointer-events-none opacity-0'
               )}
+              style={{ transform: showSubtitle ? undefined : 'translateY(6px)' }}
               aria-hidden={!showSubtitle}
             >
               {fareCodeNode}
@@ -420,17 +431,7 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {hasEta ? (
-          <span
-            aria-hidden={!showEta}
-            className={cn(
-              'transition-opacity duration-200 ease-[var(--ui-ease-out)]',
-              showEta ? 'opacity-100' : 'pointer-events-none opacity-0'
-            )}
-          >
-            {firstEtaNode}
-          </span>
-        ) : null}
+        {showEta && hasEta ? firstEtaNode : null}
         {expandable ? (
           <ChevronDown
             className={cn('text-on-surface-variant ui-chevron h-4 w-4', isExpanded && 'rotate-180')}

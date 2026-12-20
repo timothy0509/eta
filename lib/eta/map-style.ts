@@ -41,6 +41,9 @@ export function buildBaseMapStyle(theme: MapTheme, lang: MapLabelLanguage): Styl
       : MAP_SPRITE_URL
   return {
     version: 8,
+    // Runtime marker selection updates should repaint once, not run a
+    // 300 ms color transition while the sheet is animating.
+    transition: { duration: 0, delay: 0 },
     glyphs: MAP_GLYPHS_URL,
     sprite: spriteUrl,
     sources: {

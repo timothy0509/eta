@@ -27,6 +27,9 @@ describe('buildTimetableBands', () => {
     ])
     expect(bandLabelKey(bands[0]!)).toBeNull()
     expect(bandLabelKey(bands[1]!)).toBe('kmb.scheduleHoliday')
+    expect(bandLabelParts(bands[0]!)).toEqual([
+      { kind: 'range', startKey: 'kmb.scheduleMonday', endKey: 'kmb.scheduleSundayShort' },
+    ])
   })
 
   it('splits weekdays, Saturday and Sunday/holiday into three bands', () => {

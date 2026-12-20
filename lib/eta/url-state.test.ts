@@ -6,7 +6,7 @@ const BASE_INPUT: UrlEncodeInput = {
   mode: 'kmb',
   subView: 'stops',
   lang: 'tc',
-  autoRefreshSeconds: 15,
+  autoRefreshSeconds: 60,
 }
 
 describe('encodeUrlState', () => {

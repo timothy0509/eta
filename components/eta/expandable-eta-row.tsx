@@ -128,26 +128,20 @@ export function ExpandableEtaRow({
       inner.style.transform = ''
       return
     }
-    const contentExpandedHeight = content.getBoundingClientRect().height
-
-    // Freeze the row at its final layout height so following cards only move
-    // via transforms while the surface itself clips from the bottom.
-    row.style.height = `${expandedHeight}px`
-    surface.style.position = 'absolute'
-    surface.style.left = '0'
-    surface.style.right = '0'
-    surface.style.top = '0'
-    content.style.height = `${contentExpandedHeight}px`
-    const startSurfaceHeight = isExpanding ? collapsedHeight : expandedHeight
-    const endSurfaceHeight = isExpanding ? expandedHeight : collapsedHeight
-    surface.style.height = `${startSurfaceHeight}px`
+    const radius = getComputedStyle(surface).borderRadius || '24px'
+    const startCut = isExpanding ? delta : 0
+    const endCut = isExpanding ? 0 : delta
+    const startClip = `inset(0px 0px ${startCut}px 0px round ${radius})`
+    const endClip = `inset(0px 0px ${endCut}px 0px round ${radius})`
+    surface.style.clipPath = startClip
+    surface.style.willChange = 'clip-path'
 
     const animations: Animation[] = []
     animations.push(
-      surface.animate(
-        [{ height: `${startSurfaceHeight}px` }, { height: `${endSurfaceHeight}px` }],
-        { duration: FLIP_DURATION_MS, easing: FLIP_EASING }
-      )
+      surface.animate([{ clipPath: startClip }, { clipPath: endClip }], {
+        duration: FLIP_DURATION_MS,
+        easing: FLIP_EASING,
+      })
     )
 
     // Panel content fade/slide (compositor properties only).
@@ -200,13 +194,8 @@ export function ExpandableEtaRow({
           // Best effort.
         }
       }
-      row.style.height = ''
-      surface.style.position = ''
-      surface.style.left = ''
-      surface.style.right = ''
-      surface.style.top = ''
-      surface.style.height = ''
-      content.style.height = ''
+      surface.style.clipPath = ''
+      surface.style.willChange = ''
       panel.style.transition = ''
       panel.style.gridTemplateRows = ''
       inner.style.transition = ''

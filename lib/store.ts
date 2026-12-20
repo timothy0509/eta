@@ -424,7 +424,7 @@ export function capFavorites(favorites: FavoritesItem[]): FavoritesItem[] {
 // back into the slider band. v7 drops the route filter mode: the
 // simple/advanced split is gone, one filter covers both. Stored mode values
 // are ignored, saved route text and direction selections keep working.
-// v8 adds the timetable detail level; older entries fall back to full detail.
+// v8 adds the timetable detail level; older entries fall back to the default level (3).
 // v9 adds the joint route-info operator preference, defaulting to KMB.
 // v10 adds the preferred stop-order company, defaulting to KMB.
 export function migratePersistedState(persistedState: unknown) {

@@ -54,10 +54,19 @@ function alignHolidayForEntry(entry, co, holidayRaw, entries) {
   return best.positions.map((index) => best.holiday[index] ?? '')
 }
 
+function boundForEntry(entry, co) {
+  const bound = entry?.bound
+  if (!bound || typeof bound !== 'object' || Array.isArray(bound)) return ''
+  const company = String(co ?? '')
+  const value = bound[company] ?? bound[company.toLowerCase()] ?? bound[company.toUpperCase()]
+  return value == null ? '' : String(value).trim().toUpperCase()
+}
+
 /**
- * Build weekday-to-holiday fare price mappings per company and route from
- * hk-bus-eta stop-to-terminus arrays. Conflicting variants are resolved by
- * majority vote so a short-working anomaly does not override the full route.
+ * Build weekday-to-holiday fare price mappings per company, route and bound
+ * from hk-bus-eta stop-to-terminus arrays. Conflicting variants are resolved
+ * by majority vote so a short-working anomaly does not override the full
+ * route. Entries without a bound key feed the route-only fallback.
  */
 export function buildRouteHolidayMappings(entries) {
   const votes = new Map()
@@ -73,7 +82,8 @@ export function buildRouteHolidayMappings(entries) {
       const weekday = extractCompanyFares(entry.fares, co)
       if (!weekday || weekday.length === 0) continue
       const holiday = alignHolidayForEntry(entry, co, holidayRaw, entries)
-      const routeKey = `${co}|${route}`
+      const bound = boundForEntry(entry, co)
+      const routeKey = bound ? `${co}|${route}|${bound}` : `${co}|${route}`
       let byWeekday = votes.get(routeKey)
       if (!byWeekday) {
         byWeekday = new Map()
@@ -115,34 +125,29 @@ export function buildRouteHolidayMappings(entries) {
   return out
 }
 
-function fallbackHolidayPrice(price, fareMap) {
-  let nearest = null
-  for (const [weekday, holiday] of fareMap) {
-    const distance = Math.abs(weekday - price)
-    if (!nearest || distance < nearest.distance) {
-      nearest = { weekday, holiday, distance }
-    }
-  }
-  if (!nearest || nearest.weekday <= 0) return price
-  const scaled = (price * nearest.holiday) / nearest.weekday
-  return Math.round(scaled * 10) / 10
-}
-
 /**
  * Transform a weekday origin/destination fare matrix into holiday fares.
- * Returns null when the route has no distinct holiday fares to apply.
+ * Returns null when the route has no distinct holiday fares or when any tier
+ * lacks an exact stop-to-terminus mapping; never guess an unsourced price.
  */
 export function mapFareTableToHoliday(fares, mapping) {
   if (!mapping?.differs || !mapping.map || mapping.map.size === 0) return null
   let changed = false
-  const holidayFares = fares.map((ranges) => {
-    if (!ranges) return null
-    return ranges.map(([end, price]) => {
-      const mapped = mapping.map.get(price) ?? fallbackHolidayPrice(price, mapping.map)
+  const holidayFares = []
+  for (const ranges of fares) {
+    if (!ranges) {
+      holidayFares.push(null)
+      continue
+    }
+    const mappedRanges = []
+    for (const [end, price] of ranges) {
+      const mapped = mapping.map.get(price)
+      if (mapped === undefined) return null
       const rounded = Math.round(mapped * 10) / 10
       if (rounded !== price) changed = true
-      return [end, rounded]
-    })
-  })
+      mappedRanges.push([end, rounded])
+    }
+    holidayFares.push(mappedRanges)
+  }
   return changed ? holidayFares : null
 }

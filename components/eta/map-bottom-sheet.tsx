@@ -82,11 +82,11 @@ export function MapBottomSheet({
   const clearanceProbeRef = React.useRef<HTMLSpanElement>(null)
   const dragRef = React.useRef<DragState | null>(null)
   const suppressClickRef = React.useRef(false)
-  const settleRafRef = React.useRef(0)
   const [containerHeight, setContainerHeight] = React.useState(0)
   const [navClearance, setNavClearance] = React.useState(FLOATING_NAV_CLEARANCE_FALLBACK_PX)
-  const [dragging, setDragging] = React.useState(false)
-  const [dragHeight, setDragHeight] = React.useState<number | null>(null)
+  // Drag writes the transform straight to the DOM. Keeping it out of React
+  // state avoids a full sheet rerender on every pointermove.
+  const dragOffsetRef = React.useRef<number | null>(null)
 
   React.useLayoutEffect(() => {
     const container = containerRef.current
@@ -104,11 +104,14 @@ export function MapBottomSheet({
     return () => observer.disconnect()
   }, [])
 
-  React.useEffect(() => {
-    return () => {
-      if (settleRafRef.current) cancelAnimationFrame(settleRafRef.current)
+  // A parent render mid-drag would reset the style prop; reapply the dragged
+  // transform before paint so the sheet never jumps under the finger.
+  React.useLayoutEffect(() => {
+    const offset = dragOffsetRef.current
+    if (offset !== null && sheetRef.current) {
+      sheetRef.current.style.transform = `translate3d(0, ${offset}px, 0)`
     }
-  }, [])
+  })
 
   const peekHeight = HANDLE_PX + navClearance
   const settledHeight = snapHeight(snap, containerHeight, navClearance)
@@ -141,13 +144,15 @@ export function MapBottomSheet({
     if (!sheet || !container) return
     if (event.pointerType === 'mouse' && event.button !== 0) return
     suppressClickRef.current = false
-    const rect = sheet.getBoundingClientRect()
-    const maxHeight = container.getBoundingClientRect().height
+    const containerRect = container.getBoundingClientRect()
+    const sheetRect = sheet.getBoundingClientRect()
+    const maxHeight = containerRect.height
+    const currentHeight = Math.max(0, Math.min(maxHeight, containerRect.bottom - sheetRect.top))
     dragRef.current = {
       pointerId: event.pointerId,
       startY: event.clientY,
-      startHeight: rect.height,
-      currentHeight: rect.height,
+      startHeight: currentHeight,
+      currentHeight,
       maxHeight,
       lastY: event.clientY,
       lastTime: performance.now(),
@@ -162,9 +167,11 @@ export function MapBottomSheet({
     if (!drag || drag.pointerId !== event.pointerId) return
     const delta = drag.startY - event.clientY
     if (!drag.moved && Math.abs(delta) < DRAG_THRESHOLD_PX) return
+    const sheet = sheetRef.current
+    if (!sheet) return
     if (!drag.moved) {
       drag.moved = true
-      setDragging(true)
+      sheet.style.transition = 'none'
     }
     const now = performance.now()
     const elapsed = now - drag.lastTime
@@ -176,7 +183,9 @@ export function MapBottomSheet({
     const minHeight = Math.min(peekHeight, drag.maxHeight)
     const next = Math.max(minHeight, Math.min(drag.maxHeight, drag.startHeight + delta))
     drag.currentHeight = next
-    setDragHeight(next)
+    const offset = Math.max(0, drag.maxHeight - next)
+    dragOffsetRef.current = offset
+    sheet.style.transform = `translate3d(0, ${offset}px, 0)`
   }
 
   const finishDrag = (event: React.PointerEvent<HTMLButtonElement>, cancelled: boolean) => {
@@ -192,7 +201,6 @@ export function MapBottomSheet({
     window.setTimeout(() => {
       suppressClickRef.current = false
     }, 0)
-    setDragging(false)
 
     const heights = SNAP_ORDER.map((candidate) =>
       snapHeight(candidate, drag.maxHeight, navClearance)
@@ -215,15 +223,20 @@ export function MapBottomSheet({
       targetIndex = Math.max(0, nearestIndex - 1)
     }
     const targetSnap = SNAP_ORDER[targetIndex]
+    const targetHeight = snapHeight(targetSnap, drag.maxHeight, navClearance)
+    const targetOffset = Math.max(0, drag.maxHeight - targetHeight)
+    // The drag is over: stop reapplying a stale drag offset on later renders
+    // so tap-snap changes and resizes during the settle transition win.
+    dragOffsetRef.current = null
+    const sheet = sheetRef.current
+    if (sheet) {
+      // Flush the dragged transform before restoring the transition so the
+      // release animates from the finger's position to the target snap.
+      void sheet.offsetHeight
+      sheet.style.transition = ''
+      sheet.style.transform = `translate3d(0, ${targetOffset}px, 0)`
+    }
     if (targetSnap !== snap) onSnapChange(targetSnap)
-
-    // Keep the dragged pixel height for one frame after re-enabling the
-    // transition, so the release animates to the snapped height.
-    if (settleRafRef.current) cancelAnimationFrame(settleRafRef.current)
-    settleRafRef.current = requestAnimationFrame(() => {
-      settleRafRef.current = 0
-      setDragHeight(null)
-    })
   }
 
   const handleClick = () => {
@@ -258,16 +271,8 @@ export function MapBottomSheet({
       : snap === 'half'
         ? t('kmb.expandRouteSheet')
         : t('kmb.collapseRouteSheet')
-  const sheetHeight =
-    dragHeight !== null
-      ? `${dragHeight}px`
-      : containerHeight > 0
-        ? `${snapHeight(snap, containerHeight, navClearance)}px`
-        : snap === 'full'
-          ? '100%'
-          : snap === 'half'
-            ? `calc(${HALF_RATIO * 100}% + ${Math.round(navClearance * (1 - HALF_RATIO))}px)`
-            : `${peekHeight}px`
+  const settledOffset = containerHeight > 0 ? Math.max(0, containerHeight - settledHeight) : 0
+  const sheetHeight = containerHeight > 0 ? `${containerHeight}px` : '100%'
 
   return (
     <div ref={containerRef} className={cn('bg-surface relative overflow-hidden', className)}>
@@ -291,12 +296,17 @@ export function MapBottomSheet({
       <div
         ref={sheetRef}
         className={cn(
-          'bg-surface absolute inset-x-0 bottom-0 z-10 flex flex-col overflow-hidden rounded-t-3xl shadow-[0_-8px_28px_rgba(0,0,0,0.18)]',
-          snap === 'full' && 'rounded-t-none',
-          !dragging &&
-            'transition-[height,border-radius] duration-300 ease-[var(--ui-ease-out)] motion-reduce:transition-none'
+          'bg-surface absolute inset-x-0 bottom-0 z-10 flex flex-col overflow-hidden rounded-t-3xl shadow-[0_-8px_28px_rgba(0,0,0,0.18)] will-change-transform',
+          'transition-transform duration-300 ease-[var(--ui-ease-out)] motion-reduce:transition-none',
+          snap === 'full' && 'rounded-t-none'
         )}
-        style={{ height: sheetHeight }}
+        style={
+          {
+            height: sheetHeight,
+            transform: `translate3d(0, ${settledOffset}px, 0)`,
+            '--sheet-hidden': `${settledOffset}px`,
+          } as React.CSSProperties
+        }
       >
         <button
           type="button"

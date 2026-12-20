@@ -59,6 +59,8 @@ export function RouteScheduleSection({
     // FullTimetable's default tab) instead of always claiming today.
     const bands = buildTimetableBands(schedule, null)
     if (bands.length === 0) return null
+    // Recomputed when timetable inputs change; reading the current day here is intentional.
+    // oxlint-disable-next-line react/purity
     const today = getDayType(new Date(), index.holidays)
     return bands.find((entry) => entry.days.includes(today)) ?? bands[0]!
   }, [index, variantKey])

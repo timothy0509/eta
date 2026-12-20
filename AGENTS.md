@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repo is TimoETA, a Hong Kong transit ETA web app. Next.js 16 App Router, React 19, TypeScript strict, Tailwind CSS v4, shadcn/ui, Zustand, Vitest.
+This repo is TimoETA, a Hong Kong transit ETA web app. Next.js 16 App Router, React 19, TypeScript 7 strict, Tailwind CSS v4, shadcn/ui, Zustand, Oxlint, Vitest.
 
 ## Commands
 
@@ -11,7 +11,7 @@ bun install
 bun run dev      # next dev, http://localhost:3000
 bun run build    # next build
 bun run start    # next start
-bun run lint     # eslint, no --fix
+bun run lint     # oxlint, no --fix
 bun run test     # vitest run, single pass
 bun run test:watch    # vitest watch mode
 bun run test:coverage # vitest run --coverage
@@ -78,11 +78,12 @@ Tests live next to source as `*.test.ts` (or `*.test.mjs` for plain-JS build scr
 
 - Path alias is `@/*` for repo root (`tsconfig.json`). Always import with `@/`, never with relative `../../` across feature boundaries.
 - `optimizePackageImports` in `next.config.ts` covers lucide-react, framer-motion, radix packages, cmdk, sonner, zustand, leaflet, fuse.js. Import from package roots, no deep imports.
-- `sort-imports` eslint rule is off. Group order used in this repo is React/Next, third party, then `@/` imports. Follow that.
+- Import sorting is not enforced. Group order used in this repo is React/Next, third party, then `@/` imports. Follow that.
 
 ### TypeScript and React
 
-- `strict: true`, `noEmit`, `jsx: react-jsx`. Do not use `any`, eslint errors on `@typescript-eslint/no-explicit-any`. Use `unknown` plus narrowing.
+- `strict: true`, `noEmit`, `jsx: react-jsx`. Do not use `any`, Oxlint errors on `typescript/no-explicit-any`. Use `unknown` plus narrowing.
+- Lint rules live in `.oxlintrc.json`. Add or adjust rule severities there, not in code comments, unless a specific line intentionally violates a rule.
 - Unused vars starting with `_` are allowed. Everything else warns.
 - Client components need `'use client'` at the top. Check existing files: hooks, panes, results, store consumers all carry it. Server components stay in `app/` shell (`page.tsx`, `layout.tsx`).
 - React Compiler is on (`reactCompiler: true`). Do not hand-memoize what the compiler handles unless a file opts out. Keep existing explicit `useMemo`/`useCallback` where request identity matters (abort controllers, dedupe keys, schedules).

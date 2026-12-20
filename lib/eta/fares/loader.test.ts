@@ -38,6 +38,15 @@ describe('loadFareIndex validation', () => {
     expect(index?.variants['gmb|36A|O|1|2010863']).toBeDefined()
   })
 
+  it('requests the versioned snapshot URL', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => indexWith(validVariant),
+    } as Response)
+    await loadFareIndex()
+    expect(fetchSpy).toHaveBeenCalledWith('/fares/fares.json?v=4', { cache: 'force-cache' })
+  })
+
   it('rejects a stops/fares length mismatch', async () => {
     mockIndex(indexWith({ ...validVariant, fares: [[[1, 4.9]]] }))
     expect(await loadFareIndex()).toBeNull()

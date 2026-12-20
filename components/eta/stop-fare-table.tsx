@@ -6,8 +6,11 @@ import { isHolidayFareDay } from '@/lib/eta/fare-day'
 import { mapRouteStopsToFareIndices, resolveFareVariantForStop } from '@/lib/eta/fares/lookup'
 import { formatFareHkd } from '@/lib/eta/format'
 import { useFareIndex } from '@/lib/eta/fares/use-fare-index'
-import { parseVariantKey } from '@/lib/eta/eta-db-index'
+import { getEtaDbHolidays, getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
+import { findRouteEntryByFamily, parseVariantKey, routeVariantKey } from '@/lib/eta/eta-db-index'
+import { getFaresBySeq } from '@/lib/eta/kmb-fare-sections'
 import { fetchKmbRouteStops, fetchKmbStops, type KmbRouteStopLite } from '@/lib/eta/client'
+import type { Company } from 'hk-bus-eta'
 import { useTranslations } from '@/lib/eta/i18n'
 import { parseKmbStopNameCached } from '@/lib/eta/kmb-stop-name'
 import { pickLang } from '@/lib/eta/pick-lang'
@@ -53,27 +56,97 @@ export function StopFareTable({
     () => (fareIndex ? isHolidayFareDay(new Date(), fareIndex.holidays ?? []) : false),
     [fareIndex]
   )
+  const resolvedFare = React.useMemo(
+    () => resolveFareVariantForStop(fareIndex, variantKey, stopId),
+    [fareIndex, variantKey, stopId]
+  )
+  // On holidays, use the compiled holiday matrix when present. Routes with
+  // only a stop-to-terminus holiday table keep the single-row fallback below.
   const fare = React.useMemo(() => {
-    const resolved = resolveFareVariantForStop(fareIndex, variantKey, stopId)
-    // The TD GTFS matrix only has weekday fares. Do not render weekday
-    // origin/destination rows on a holiday when hk-bus-eta says the route
-    // charges a separate holiday fare.
-    if (resolved && isHoliday && resolved.hasHolidayFares) return null
-    return resolved
-  }, [fareIndex, variantKey, stopId, isHoliday])
+    if (!resolvedFare) return null
+    if (isHoliday && resolvedFare.holidayFares) {
+      return { stops: resolvedFare.stops, fares: resolvedFare.holidayFares }
+    }
+    return resolvedFare
+  }, [resolvedFare, isHoliday])
+  const useHolidayFallback = React.useMemo(
+    () =>
+      Boolean(
+        resolvedFare && isHoliday && resolvedFare.hasHolidayFares && !resolvedFare.holidayFares
+      ),
+    [resolvedFare, isHoliday]
+  )
   const inputKey = `${variantKey}|${stopId ?? ''}|${lang}`
   const [result, setResult] = React.useState<{ key: string; rows: FareRow[] } | null>(null)
   const rows = result?.key === inputKey ? result.rows : []
 
   React.useEffect(() => {
-    if (!fare || !variant || !stopId) return
+    if ((!fare && !useHolidayFallback) || !variant || !stopId) return
     let cancelled = false
-    Promise.all([fetchKmbRouteStops(), fetchKmbStops()])
-      .then(([routeStops, allStops]) => {
+    Promise.all([
+      fetchKmbRouteStops(),
+      fetchKmbStops(),
+      useHolidayFallback ? Promise.all([getEtaDbIndexes(), getEtaDbHolidays()]) : null,
+    ])
+      .then(([routeStops, allStops, holidayData]) => {
         if (cancelled) return
         const variantStops = routeStops.filter((stop) => matchesVariant(stop, variant))
-        const mapping = mapRouteStopsToFareIndices(fare, variantStops)
         const appIndex = variantStops.findIndex((stop) => stop.stopId === stopId)
+        const stopById = new Map(allStops.map((stop) => [stop.stopId, stop]))
+        const stopLabel = (destStopId: string) => {
+          const stop = stopById.get(destStopId)
+          const fullName = stop
+            ? pickLang({ en: stop.nameEn, tc: stop.nameTc, sc: stop.nameSc }, lang)
+            : destStopId
+          const parsed = stop
+            ? parseKmbStopNameCached(fullName, { isKmb: isKmbStop(stop), lang })
+            : null
+          return parsed?.name ?? fullName
+        }
+
+        if (useHolidayFallback && holidayData) {
+          const [{ routeVariantIndex }, holidays] = holidayData
+          const key = routeVariantKey({
+            co: variant.co as Company,
+            route: variant.route,
+            bound: variant.bound,
+            serviceType: variant.serviceType,
+            gtfsId: variant.gtfsId,
+          })
+          const entry =
+            routeVariantIndex.get(key) ??
+            findRouteEntryByFamily(routeVariantIndex, {
+              co: variant.co as Company,
+              route: variant.route,
+              bound: variant.bound,
+              serviceType: variant.serviceType,
+            })
+          const faresBySeq = entry
+            ? getFaresBySeq(entry, variant.co, {
+                date: new Date(),
+                holidays,
+                entries: routeVariantIndex,
+              })
+            : {}
+          const seq = appIndex >= 0 ? variantStops[appIndex]?.seq : undefined
+          const price = seq !== undefined ? faresBySeq[seq] : undefined
+          const terminusStopId = variantStops[variantStops.length - 1]?.stopId
+          if (price === undefined || !terminusStopId) {
+            setResult({ key: inputKey, rows: [] })
+            return
+          }
+          setResult({
+            key: inputKey,
+            rows: [{ stopName: stopLabel(terminusStopId), hkd: price }],
+          })
+          return
+        }
+
+        if (!fare) {
+          setResult({ key: inputKey, rows: [] })
+          return
+        }
+        const mapping = mapRouteStopsToFareIndices(fare, variantStops)
         // Fall back to the fare table's own stop list when the route-stop
         // projection misses the variant or maps the stop to -1, so a valid
         // ETA row still gets fares.
@@ -85,20 +158,12 @@ export function StopFareTable({
           return
         }
 
-        const stopById = new Map(allStops.map((stop) => [stop.stopId, stop]))
         const next: FareRow[] = []
         for (const [end, price] of ranges) {
           const destStopId = fare.stops[end]
           if (!destStopId) continue
-          const stop = stopById.get(destStopId)
-          const fullName = stop
-            ? pickLang({ en: stop.nameEn, tc: stop.nameTc, sc: stop.nameSc }, lang)
-            : destStopId
-          const parsed = stop
-            ? parseKmbStopNameCached(fullName, { isKmb: isKmbStop(stop), lang })
-            : null
           next.push({
-            stopName: parsed?.name ?? fullName,
+            stopName: stopLabel(destStopId),
             hkd: price,
           })
         }
@@ -110,7 +175,7 @@ export function StopFareTable({
     return () => {
       cancelled = true
     }
-  }, [fare, variant, stopId, inputKey, lang])
+  }, [fare, useHolidayFallback, variant, stopId, inputKey, lang])
 
   if (rows.length === 0) return null
 

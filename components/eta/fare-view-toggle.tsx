@@ -11,6 +11,36 @@ export type FareViewMode = 'sections' | 'byStop'
  * control, not a call to action: small type on a flat container, with the
  * active segment lifted only by surface and shadow.
  */
+export function HolidayFareToggle({
+  lang,
+  enabled,
+  onChange,
+  className,
+}: {
+  lang: UiLanguage
+  enabled: boolean
+  onChange: (enabled: boolean) => void
+  className?: string
+}) {
+  const { t } = useTranslations(lang)
+  return (
+    <button
+      type="button"
+      aria-pressed={enabled}
+      onClick={() => onChange(!enabled)}
+      className={cn(
+        'ui-press m3-label-md inline-flex min-h-[32px] items-center rounded-full px-2.5 whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none',
+        enabled
+          ? 'bg-primary-container text-on-primary-container font-medium'
+          : 'bg-surface-container text-on-surface-variant hover:text-on-surface',
+        className
+      )}
+    >
+      {t('kmb.holidayFares')}
+    </button>
+  )
+}
+
 export function FareViewToggle({
   lang,
   mode,

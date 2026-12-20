@@ -1172,6 +1172,13 @@ export function KmbRoutesView({
     variantKey: string
     cardKey: string
   } | null>(null)
+  // Map camera and selected-marker updates wait for the card transition to
+  // finish. Updating the map on the same frame as the row expansion makes
+  // the map repaint compete with the card for every frame.
+  const [mapExpandedStop, setMapExpandedStop] = React.useState<{
+    variantKey: string
+    cardKey: string
+  } | null>(null)
 
   const addFavorite = useAppStore((s) => s.addFavorite)
   const jointRouteInfoOperator = useAppStore((s) => s.jointRouteInfoOperator)
@@ -1727,9 +1734,32 @@ export function KmbRoutesView({
     return { lat: 22.3193, lng: 114.1694 }
   }, [routePath])
 
+  const mapHidden = !isDesktop && sheetSnap === 'full'
+  React.useEffect(() => {
+    // The sheet covers the map completely at full snap, so syncing markers
+    // and recentering the hidden WebGL canvas only wastes frames.
+    if (mapHidden) return
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const apply = () =>
+      setMapExpandedStop((prev) =>
+        prev === expandedStop || (prev === null && expandedStop === null) ? prev : expandedStop
+      )
+    if (reduceMotion) {
+      apply()
+      return
+    }
+    const id = window.setTimeout(apply, 280)
+    return () => window.clearTimeout(id)
+  }, [expandedStop, mapHidden])
+
   const mapMarkers = React.useMemo(() => {
     const activeCardKey =
-      expandedStop && expandedStop.variantKey === currentVariant?.key ? expandedStop.cardKey : null
+      mapExpandedStop && mapExpandedStop.variantKey === currentVariant?.key
+        ? mapExpandedStop.cardKey
+        : null
     return variantStops
       .map((rs) => {
         const stop = stopsById.get(rs.stopId)
@@ -1756,7 +1786,7 @@ export function KmbRoutesView({
       title?: string
       selected?: boolean
     }>
-  }, [variantStops, stopsById, lang, currentVariant, expandedStop])
+  }, [variantStops, stopsById, lang, currentVariant, mapExpandedStop])
 
   const mapPolylines = React.useMemo(() => {
     if (!currentVariant) return []
@@ -1764,13 +1794,13 @@ export function KmbRoutesView({
   }, [currentVariant, displayPath])
 
   const focusPoint = React.useMemo(() => {
-    if (!expandedStop || expandedStop.variantKey !== currentVariant?.key) return null
-    const match = variantStops.find((rs) => `${rs.stopId}:${rs.seq}` === expandedStop.cardKey)
+    if (!mapExpandedStop || mapExpandedStop.variantKey !== currentVariant?.key) return null
+    const match = variantStops.find((rs) => `${rs.stopId}:${rs.seq}` === mapExpandedStop.cardKey)
     if (!match) return null
     const stop = stopsById.get(match.stopId)
     if (!stop) return null
-    return { lat: stop.lat, lng: stop.lng, zoom: 15 }
-  }, [expandedStop, variantStops, stopsById, currentVariant])
+    return { lat: stop.lat, lng: stop.lng, ...(isDesktop ? { zoom: 15 } : {}) }
+  }, [mapExpandedStop, variantStops, stopsById, currentVariant, isDesktop])
 
   const scrollStopCardIntoView = React.useCallback((cardKey: string) => {
     if (typeof document === 'undefined') return

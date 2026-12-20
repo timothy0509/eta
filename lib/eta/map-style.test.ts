@@ -21,6 +21,10 @@ describe('buildBaseMapStyle', () => {
     expect('attribution' in tiles && String(tiles.attribution).includes('OpenStreetMap')).toBe(true)
   })
 
+  it('disables runtime paint transitions so marker updates repaint once', () => {
+    expect(style.transition).toEqual({ duration: 0, delay: 0 })
+  })
+
   it('wires glyphs and sprite endpoints for labels and icons', () => {
     expect(style.glyphs).toBe('/map/fonts/{fontstack}/{range}.pbf')
     expect(String(style.sprite)).toMatch(/^https?:\/\/[^/]+\/map\/sprite\/sprite$/)

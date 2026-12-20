@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { render } from '@/lib/test-utils'
 import {
+  BandLabel,
   spanHhmmToDisplay,
   SpecialDeparturesLine,
   DepartureChips,
@@ -44,6 +45,41 @@ const SCHEDULE: VariantSchedule = {
     ],
   },
 }
+
+describe('BandLabel', () => {
+  const band = {
+    id: 'monday' as const,
+    days: ['monday', 'tuesday', 'wednesday', 'thursday'] as const,
+    representative: 'monday' as const,
+  }
+
+  it('renders a consecutive weekday run as a range in English', () => {
+    const { container } = render(<BandLabel band={{ ...band, days: [...band.days] }} lang="en" />)
+    expect(container.textContent).toBe('Mondays to Thursdays')
+  })
+
+  it('renders the range with a short end day in Chinese', () => {
+    const { container } = render(<BandLabel band={{ ...band, days: [...band.days] }} lang="tc" />)
+    expect(container.textContent).toBe('星期一至四')
+  })
+
+  it('renders the range in Simplified Chinese', () => {
+    const { container } = render(<BandLabel band={{ ...band, days: [...band.days] }} lang="sc" />)
+    expect(container.textContent).toBe('星期一至四')
+  })
+
+  it('uses the short Sunday end day for a Friday-to-Sunday range', () => {
+    const weekendRun = {
+      id: 'friday' as const,
+      days: ['friday', 'saturday', 'sunday'] as const,
+      representative: 'friday' as const,
+    }
+    const tc = render(<BandLabel band={{ ...weekendRun, days: [...weekendRun.days] }} lang="tc" />)
+    expect(tc.container.textContent).toBe('星期五至日')
+    const en = render(<BandLabel band={{ ...weekendRun, days: [...weekendRun.days] }} lang="en" />)
+    expect(en.container.textContent).toBe('Fridays to Sundays')
+  })
+})
 
 describe('TimetableTable', () => {
   it('renders first/last plus one row per headway window', () => {

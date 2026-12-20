@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { bandLabelKey, buildTimetableBands, DAY_LABEL_KEYS } from '@/lib/eta/headway/bands'
+import { bandLabelKey, bandLabelParts, buildTimetableBands } from '@/lib/eta/headway/bands'
 import type { TimetableBand } from '@/lib/eta/headway/bands'
 import {
   getDayType,
@@ -61,12 +61,26 @@ export function spanHhmmToDisplay(hhmm: string): string {
   return normalized
 }
 
-/** Name of a timetable band: a conventional label or a list of its days. */
+/** Name of a timetable band: a conventional label or compact day runs. */
 export function BandLabel({ band, lang }: { band: TimetableBand; lang: UiLanguage }) {
-  const { t } = useTranslations(lang)
+  const { t, tWithParams } = useTranslations(lang)
   const key = bandLabelKey(band)
   if (key) return <>{t(key)}</>
-  return <>{band.days.map((day) => t(DAY_LABEL_KEYS[day])).join(t('kmb.scheduleDaySeparator'))}</>
+  return (
+    <>
+      {bandLabelParts(band).map((part, index) => (
+        <React.Fragment key={`${part.kind}-${index}`}>
+          {index > 0 ? t('kmb.scheduleDaySeparator') : null}
+          {part.kind === 'range'
+            ? tWithParams('kmb.scheduleDayRange', {
+                start: t(part.startKey),
+                end: t(part.endKey),
+              })
+            : t(part.key)}
+        </React.Fragment>
+      ))}
+    </>
+  )
 }
 
 /**

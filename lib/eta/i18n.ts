@@ -308,6 +308,13 @@ const kmb: Record<string, TranslationEntry> = {
   scheduleFriday: { en: 'Fridays', tc: '星期五', sc: '星期五' },
   scheduleSaturday: { en: 'Saturdays', tc: '星期六', sc: '星期六' },
   scheduleSunday: { en: 'Sundays', tc: '星期日', sc: '星期日' },
+  scheduleMondayShort: { en: 'Mondays', tc: '一', sc: '一' },
+  scheduleTuesdayShort: { en: 'Tuesdays', tc: '二', sc: '二' },
+  scheduleWednesdayShort: { en: 'Wednesdays', tc: '三', sc: '三' },
+  scheduleThursdayShort: { en: 'Thursdays', tc: '四', sc: '四' },
+  scheduleFridayShort: { en: 'Fridays', tc: '五', sc: '五' },
+  scheduleSaturdayShort: { en: 'Saturdays', tc: '六', sc: '六' },
+  scheduleSundayShort: { en: 'Sundays', tc: '日', sc: '日' },
   scheduleHoliday: { en: 'Holidays', tc: '假日', sc: '假日' },
   scheduleSundayHoliday: {
     en: 'Sundays & holidays',
@@ -316,6 +323,7 @@ const kmb: Record<string, TranslationEntry> = {
   },
   scheduleEveryDay: { en: 'Every day', tc: '每日', sc: '每日' },
   scheduleWeekend: { en: 'Weekend', tc: '週末', sc: '周末' },
+  scheduleDayRange: { en: '{start} to {end}', tc: '{start}至{end}', sc: '{start}至{end}' },
   scheduleDaySeparator: { en: ', ', tc: '、', sc: '、' },
 }
 

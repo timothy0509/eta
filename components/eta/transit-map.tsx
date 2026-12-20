@@ -618,7 +618,16 @@ export function TransitMap({
         hasPoints = true
       }
     }
-    if (hasPoints) map.fitBounds(bounds, { padding: fitPaddingOptions, maxZoom: 14.5 })
+    // The focus flyTo below transitions the camera to fitPaddingOptions and
+    // MapLibre keeps that padding afterwards. Without absolutePadding,
+    // fitBounds would add its padding on top of the map's current padding.
+    if (hasPoints) {
+      map.fitBounds(bounds, {
+        padding: fitPaddingOptions,
+        absolutePadding: true,
+        maxZoom: 14.5,
+      })
+    }
   }, [fitKey, fitPaddingKey, fitPaddingOptions, mapReady, markers, polylines])
 
   React.useEffect(() => {
@@ -634,6 +643,8 @@ export function TransitMap({
     // The card expansion already owns the frame budget. Start the camera
     // pan and zoom once the card has settled so the two animations do not
     // compete for the same frames.
+    // flyTo interpolates from the current padding to this target and keeps
+    // the target afterwards, so repeated focus flights do not accumulate it.
     map.flyTo({
       center: [focusPoint.lng, focusPoint.lat],
       zoom: focusPoint.zoom ?? map.getZoom(),

@@ -55,8 +55,15 @@ vi.mock('@/lib/eta/routing', async (importOriginal) => {
   }
 })
 
+const transitMapSpy = vi.hoisted(() => ({
+  props: null as Record<string, unknown> | null,
+}))
+
 vi.mock('@/components/eta/transit-map', () => ({
-  TransitMap: () => null,
+  TransitMap: (props: Record<string, unknown>) => {
+    transitMapSpy.props = props
+    return null
+  },
 }))
 
 Object.defineProperty(window, 'matchMedia', {
@@ -232,5 +239,44 @@ describe('KmbRoutesView auto-refresh', () => {
 
     await vi.advanceTimersByTimeAsync(60_000)
     expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBe(baseline)
+  })
+})
+
+describe('KmbRoutesView desktop map padding', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(fetchKmbRoutes).mockResolvedValue([ROUTE_ENTRY] as never)
+    vi.mocked(fetchKmbRouteStops).mockResolvedValue(ROUTE_STOPS as never)
+    vi.mocked(fetchKmbStops).mockResolvedValue(STOPS as never)
+    vi.mocked(fetchKmbStopEtas).mockResolvedValue({
+      byStopId: { S1: [], S2: [] },
+      errors: [],
+      cached: 0,
+      fetched: 1,
+    } as never)
+    transitMapSpy.props = null
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.clearAllMocks()
+  })
+
+  it('reserves the floating panel width when centering the map', async () => {
+    render(<KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} autoRefreshSeconds={0} />)
+    await settle()
+
+    const panel = screen.getByTestId('kmb-desktop-panel')
+    const panelRightEdge = parseFloat(panel.style.left) + parseFloat(panel.style.width)
+
+    expect(transitMapSpy.props).not.toBeNull()
+    const padding = transitMapSpy.props?.fitPadding as {
+      top: number
+      right: number
+      bottom: number
+      left: number
+    }
+    expect(padding.left - padding.right).toBe(panelRightEdge)
+    expect(padding.top).toBe(padding.bottom)
   })
 })

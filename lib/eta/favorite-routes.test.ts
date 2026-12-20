@@ -4,6 +4,7 @@ import {
   getFavoriteFilterRoutes,
   getFavoriteStopIds,
   getFavoriteSubtitleRoutes,
+  stripLegacyFavoriteTitleSuffix,
 } from '@/lib/eta/favorite-routes'
 import type { FavoritesItem } from '@/lib/store'
 
@@ -129,7 +130,20 @@ describe('getFavoriteSubtitleRoutes', () => {
     ])
   })
 
-  it('returns no routes for saved routes, non-bus items and contains queries', () => {
+  it('keeps filter routes for contains queries but has no serving-stop fallback', () => {
+    const filtered = stopFavorite({
+      query: 'Kai Yip',
+      entries: [{ variantKey: 'kmb|5D|O|1' }],
+    })
+    expect(getFavoriteSubtitleRoutes(filtered, stopRoutesIndex)).toEqual([
+      { route: '5D', co: 'kmb' },
+    ])
+    expect(getFavoriteSubtitleRoutes(stopFavorite({ query: 'Kai Yip' }), stopRoutesIndex)).toEqual(
+      []
+    )
+  })
+
+  it('returns no routes for saved routes and non-bus items', () => {
     expect(getFavoriteSubtitleRoutes(routeFavorite, stopRoutesIndex)).toEqual([])
     expect(
       getFavoriteSubtitleRoutes(
@@ -142,8 +156,52 @@ describe('getFavoriteSubtitleRoutes', () => {
         stopRoutesIndex
       )
     ).toEqual([])
-    expect(getFavoriteSubtitleRoutes(stopFavorite({ query: 'Kai Yip' }), stopRoutesIndex)).toEqual(
-      []
-    )
+  })
+})
+
+describe('stripLegacyFavoriteTitleSuffix', () => {
+  it('removes legacy count suffixes from stop and grouped-stop titles', () => {
+    expect(
+      stripLegacyFavoriteTitleSuffix(
+        stopFavorite({
+          title: 'Kai Yip Estate · 7 條路線',
+          entries: [{ variantKey: 'kmb|1A|O|1' }],
+        })
+      )
+    ).toBe('Kai Yip Estate')
+    expect(
+      stripLegacyFavoriteTitleSuffix(
+        stopFavorite({
+          title: 'Kai Yip Estate · 2 routes',
+          stopIds: ['S1', 'S2'],
+          entries: [{ variantKey: 'kmb|1A|O|1' }],
+        })
+      )
+    ).toBe('Kai Yip Estate')
+  })
+
+  it('removes a legacy route-text suffix when it matches the saved route', () => {
+    expect(
+      stripLegacyFavoriteTitleSuffix(stopFavorite({ title: 'Kai Yip Estate · 1A', route: '1A' }))
+    ).toBe('Kai Yip Estate')
+    expect(
+      stripLegacyFavoriteTitleSuffix(stopFavorite({ title: 'Kai Yip Estate', route: '1A' }))
+    ).toBe('Kai Yip Estate')
+  })
+
+  it('leaves saved routes, contains queries and non-bus titles untouched', () => {
+    expect(stripLegacyFavoriteTitleSuffix(routeFavorite)).toBe('1A')
+    expect(
+      stripLegacyFavoriteTitleSuffix(stopFavorite({ query: 'Kai Yip', title: 'Contains: Kai Yip' }))
+    ).toBe('Contains: Kai Yip')
+    expect(
+      stripLegacyFavoriteTitleSuffix({
+        id: 'mtr:CEN',
+        mode: 'mtr',
+        title: 'Central',
+        line: 'TWL',
+        sta: 'CEN',
+      })
+    ).toBe('Central')
   })
 })

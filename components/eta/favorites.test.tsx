@@ -7,7 +7,7 @@ import { getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
 import type { EtaDbIndexes, StopRouteEntry } from '@/lib/eta/eta-db-index'
 import { usePaneStore } from '@/lib/eta/pane-store'
 import type { KmbStopSearchItem } from '@/lib/eta/types'
-import { fireEvent, render, screen } from '@/lib/test-utils'
+import { act, fireEvent, render, screen } from '@/lib/test-utils'
 import { useAppStore, type FavoritesItem } from '@/lib/store'
 
 vi.mock('@/lib/eta/direct/eta-db', () => ({
@@ -180,6 +180,114 @@ describe('FavoritesAndRecents saved stop display', () => {
     expect(await screen.findByText('2B')).toBeTruthy()
   })
 
+  it('falls back to the stored stop title without the legacy route suffix', async () => {
+    setIndexData(new Map(), [])
+    seedFavorites([
+      {
+        id: 'kmb:S1:adv:legacy:1',
+        mode: 'kmb',
+        title: 'Removed Stop · 2 routes',
+        stopId: 'S1',
+        entries: [{ variantKey: 'kmb|1A|O|1' }, { variantKey: 'kmb|2B|O|1' }],
+      },
+    ])
+    renderFavorites()
+
+    expect(await screen.findByText('Removed Stop')).toBeTruthy()
+    expect(screen.queryByText(/2 routes/)).toBeNull()
+  })
+
+  it('shows grouped-stop route badges as the subtitle', async () => {
+    setIndexData(
+      new Map([
+        ['S1', [stopRouteEntry('1A')]],
+        ['S2', [stopRouteEntry('2B', 'ctb')]],
+      ])
+    )
+    seedFavorites([
+      {
+        id: 'kmb:stops:S1,S2:all',
+        mode: 'kmb',
+        title: 'Kai Yip Estate',
+        stopIds: ['S1', 'S2'],
+      },
+    ])
+    renderFavorites()
+
+    expect(await screen.findByText('Kai Yip Estate')).toBeTruthy()
+    expect(await screen.findByText('1A')).toBeTruthy()
+    expect(await screen.findByText('2B')).toBeTruthy()
+  })
+
+  it('regenerates contains-query titles without the route suffix', async () => {
+    seedFavorites([
+      {
+        id: 'kmb:contains:Kai Yip:adv:legacy:1',
+        mode: 'kmb',
+        title: 'Contains: Kai Yip · 2 routes',
+        query: 'Kai Yip',
+        entries: [{ variantKey: 'kmb|1A|O|1' }],
+      },
+    ])
+    renderFavorites()
+
+    expect(await screen.findByText('Contains: Kai Yip')).toBeTruthy()
+    expect(await screen.findByText('1A')).toBeTruthy()
+    expect(screen.queryByText(/2 routes/)).toBeNull()
+  })
+
+  it('finds text-filtered stops by their route numbers', async () => {
+    seedFavorites([
+      {
+        id: 'kmb:S1:adv:1A:1',
+        mode: 'kmb',
+        title: 'Kai Yip Estate',
+        stopId: 'S1',
+        route: '1A',
+      },
+      FIRST,
+    ])
+    renderFavorites()
+    expect(await screen.findByText('Central')).toBeTruthy()
+
+    fireEvent.change(screen.getByPlaceholderText('Search favorites'), { target: { value: '1a' } })
+
+    expect(await screen.findByText('Kai Yip Estate')).toBeTruthy()
+    expect(screen.queryByText('Central')).toBeNull()
+  })
+
+  it('retries loading the KMB index after a transient failure', async () => {
+    vi.useFakeTimers()
+    try {
+      mockGetEtaDbIndexes.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+        kmbStops: [KAI_YIP_STOP],
+        stopRoutesIndex: new Map([['S1', [stopRouteEntry('1A')]]]),
+      } as unknown as EtaDbIndexes)
+      seedFavorites([
+        {
+          id: 'kmb:S1:__all__:1',
+          mode: 'kmb',
+          title: 'Kai Yip Estate',
+          stopId: 'S1',
+        },
+      ])
+      renderFavorites()
+
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(mockGetEtaDbIndexes).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(mockGetEtaDbIndexes).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('1A')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows no subtitle for saved routes and non-bus favorites', async () => {
     seedFavorites([
       {
@@ -206,5 +314,6 @@ describe('FavoritesAndRecents saved stop display', () => {
     expect(await screen.findByText('Central')).toBeTruthy()
     expect(screen.queryByText('Unassigned')).toBeNull()
     expect(screen.queryByText('未分組')).toBeNull()
+    expect(mockGetEtaDbIndexes).not.toHaveBeenCalled()
   })
 })

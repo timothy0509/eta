@@ -24,7 +24,8 @@ function routeEntry(
   serviceType: string,
   gtfsId: string,
   stops: string[],
-  fares: string[]
+  fares: string[],
+  faresHoliday: string[] | null = null
 ): RouteListEntry {
   const companies: Company[] = ['kmb', 'ctb', 'nlb', 'lrtfeeder', 'gmb', 'lightRail', 'mtr']
   const boundMap = Object.fromEntries(companies.map((c) => [c, 'O'])) as RouteListEntry['bound']
@@ -42,7 +43,7 @@ function routeEntry(
     bound: boundMap,
     serviceType,
     fares,
-    faresHoliday: null,
+    faresHoliday,
     freq: null,
     jt: null,
     seq: 1,
@@ -168,6 +169,107 @@ describe('getStopToTerminusFare region handling', () => {
       routeVariantIndex,
     })
     expect(fare).toEqual({ hkd: 10, source: 'hk-bus-eta' })
+  })
+
+  it('uses holiday fares on Sundays and public holidays', () => {
+    const stops = [
+      routeStop('nlb', '1', 'O', '1', '1723', 'S1', 1),
+      routeStop('nlb', '1', 'O', '1', '1723', 'S2', 2),
+    ]
+    const byVariantStops = computeKmbRouteVariantStops(stops)
+    const entry = routeEntry(
+      'nlb',
+      '1',
+      'O',
+      '1',
+      '1723',
+      ['S1', 'S2'],
+      ['12.7', '11.9'],
+      ['21.4', '20.0']
+    )
+    const routeVariantIndex = new Map([
+      [
+        routeVariantKey({ co: 'nlb', route: '1', bound: 'O', serviceType: '1', gtfsId: '1723' }),
+        entry,
+      ],
+    ])
+    const base = {
+      co: 'nlb',
+      route: '1',
+      dir: 'O',
+      serviceType: '1',
+      stopId: 'S1',
+      byVariantStops,
+      routeVariantIndex,
+    }
+    // 2026-12-20 is a Sunday.
+    expect(getStopToTerminusFare({ ...base, date: new Date(2026, 11, 20, 12) })).toEqual({
+      hkd: 21.4,
+      source: 'hk-bus-eta',
+    })
+    expect(getStopToTerminusFare({ ...base, date: new Date(2026, 11, 21, 12) })).toEqual({
+      hkd: 12.7,
+      source: 'hk-bus-eta',
+    })
+    // A Tuesday listed as a public holiday uses the holiday fare too.
+    expect(
+      getStopToTerminusFare({
+        ...base,
+        date: new Date(2026, 11, 22, 12),
+        holidays: ['2026-12-22'],
+      })
+    ).toEqual({ hkd: 21.4, source: 'hk-bus-eta' })
+  })
+
+  it('aligns a short-working variant holiday table by stop id', () => {
+    const stops = [
+      routeStop('nlb', '1', 'O', '1', '1723', 'S1', 1),
+      routeStop('nlb', '1', 'O', '1', '1723', 'S2', 2),
+    ]
+    const byVariantStops = computeKmbRouteVariantStops(stops)
+    const full = routeEntry(
+      'nlb',
+      '1',
+      'O',
+      '1',
+      '1723',
+      ['S0', 'S1', 'S2', 'S3'],
+      ['12.7', '12.7', '11.9', '11.9'],
+      ['21.4', '21.4', '20.0']
+    )
+    const short = routeEntry(
+      'nlb',
+      '1',
+      'O',
+      '1',
+      '1723',
+      ['S1', 'S2'],
+      ['12.7', '11.9'],
+      ['21.4', '21.4', '20.0']
+    )
+    const routeVariantIndex = new Map([
+      [
+        routeVariantKey({ co: 'nlb', route: '1', bound: 'O', serviceType: '1', gtfsId: '1723' }),
+        short,
+      ],
+      [
+        routeVariantKey({ co: 'nlb', route: '1', bound: 'O', serviceType: '2', gtfsId: '1723' }),
+        full,
+      ],
+    ])
+    expect(
+      getStopToTerminusFare({
+        co: 'nlb',
+        route: '1',
+        dir: 'O',
+        serviceType: '1',
+        gtfsId: '1723',
+        stopId: 'S2',
+        byVariantStops,
+        routeVariantIndex,
+        date: new Date(2026, 11, 20, 12),
+      })
+    ).toEqual({ hkd: 20, source: 'hk-bus-eta' })
   })
 
   it('returns null for a stop in no family variant', () => {

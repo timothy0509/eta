@@ -26,6 +26,51 @@ describe('getFaresBySeq', () => {
   it('returns empty when fares are missing', () => {
     expect(getFaresBySeq({ fares: null }, 'kmb')).toEqual({})
   })
+
+  it('uses holiday fares on Sundays and listed holidays', () => {
+    const entry = {
+      route: '1',
+      fares: ['12.7', '11.9'],
+      faresHoliday: ['21.4', '20.0'],
+    }
+    expect(getFaresBySeq(entry, 'nlb', { date: new Date(2026, 11, 20, 12) })).toEqual({
+      1: 21.4,
+      2: 20,
+    })
+    expect(getFaresBySeq(entry, 'nlb', { date: new Date(2026, 11, 21, 12) })).toEqual({
+      1: 12.7,
+      2: 11.9,
+    })
+    expect(
+      getFaresBySeq(entry, 'nlb', {
+        date: new Date(2026, 11, 22, 12),
+        holidays: ['2026-12-22'],
+      })
+    ).toEqual({ 1: 21.4, 2: 20 })
+  })
+
+  it('aligns holiday fares by stop id when the holiday array covers the full route', () => {
+    const entry = {
+      route: '1',
+      stops: { nlb: ['S1', 'S2'] },
+      bound: { nlb: 'O' },
+      fares: ['12.7', '11.9'],
+      faresHoliday: ['21.4', '21.4', '20.0'],
+    }
+    const full = {
+      route: '1',
+      stops: { nlb: ['S0', 'S1', 'S2', 'S3'] },
+      bound: { nlb: 'O' },
+      fares: ['12.7', '12.7', '11.9', '11.9'],
+      faresHoliday: ['21.4', '21.4', '20.0'],
+    }
+    expect(
+      getFaresBySeq(entry, 'nlb', {
+        date: new Date(2026, 11, 20, 12),
+        entries: [entry, full],
+      })
+    ).toEqual({ 1: 21.4, 2: 20 })
+  })
 })
 
 describe('groupIntoFareSections', () => {

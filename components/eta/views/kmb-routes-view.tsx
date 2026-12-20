@@ -45,7 +45,7 @@ import {
 import type { Company } from 'hk-bus-eta'
 
 import { filterRouteStopEtas, type RouteVariantRef } from '@/lib/eta/route-eta-filter'
-import { getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
+import { getEtaDbHolidays, getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
 import {
   findRouteEntryByFamily,
   pickPrimaryOperator,
@@ -59,6 +59,7 @@ import {
 } from '@/lib/eta/fares/lookup'
 import { useFareIndex } from '@/lib/eta/fares/use-fare-index'
 import type { VariantFares } from '@/lib/eta/fares/types'
+import { isHolidayFareDay } from '@/lib/eta/fare-day'
 import { getFaresBySeq, groupIntoFareSections } from '@/lib/eta/kmb-fare-sections'
 import {
   FARE_UNKNOWN_COLOR,
@@ -485,10 +486,17 @@ function useVariantFareTable(
       })
     : null
   const fareIndex = useFareIndex()
-  const fareTable = React.useMemo(
-    () => resolveFareVariantForStop(fareIndex, listVariantKey, variantStops[0]?.stopId),
-    [fareIndex, listVariantKey, variantStops]
+  const isHoliday = React.useMemo(
+    () => (fareIndex ? isHolidayFareDay(new Date(), fareIndex.holidays ?? []) : false),
+    [fareIndex]
   )
+  const fareTable = React.useMemo(() => {
+    const resolved = resolveFareVariantForStop(fareIndex, listVariantKey, variantStops[0]?.stopId)
+    // The compiled TD matrix only carries weekday fares. On holidays fall back
+    // to hk-bus-eta's holiday fare table instead of showing weekday prices.
+    if (resolved && isHoliday && resolved.hasHolidayFares) return null
+    return resolved
+  }, [fareIndex, listVariantKey, variantStops, isHoliday])
   const fareStopIndices = React.useMemo(
     () => (fareTable ? mapRouteStopsToFareIndices(fareTable, variantStops) : null),
     [fareTable, variantStops]
@@ -539,8 +547,8 @@ function KmbRouteStopList({
 
   React.useEffect(() => {
     let cancelled = false
-    getEtaDbIndexes()
-      .then(({ routeVariantIndex }) => {
+    Promise.all([getEtaDbIndexes(), getEtaDbHolidays()])
+      .then(([{ routeVariantIndex }, holidays]) => {
         if (cancelled) return
         // Joint detail mixes operators (primary order plus partner-only
         // stops). Each stop's fare must come from its own operator's table:
@@ -566,7 +574,13 @@ function KmbRouteStopList({
               bound: rs.bound,
               serviceType: rs.serviceType,
             })
-          byCo[co] = entry ? getFaresBySeq(entry, co) : {}
+          byCo[co] = entry
+            ? getFaresBySeq(entry, co, {
+                date: new Date(),
+                holidays,
+                entries: routeVariantIndex,
+              })
+            : {}
         }
         setFaresBySeqByCo(byCo)
       })

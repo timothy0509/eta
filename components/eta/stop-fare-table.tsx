@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 
+import { isHolidayFareDay } from '@/lib/eta/fare-day'
 import { mapRouteStopsToFareIndices, resolveFareVariantForStop } from '@/lib/eta/fares/lookup'
 import { formatFareHkd } from '@/lib/eta/format'
 import { useFareIndex } from '@/lib/eta/fares/use-fare-index'
@@ -48,10 +49,18 @@ export function StopFareTable({
   const fareIndex = useFareIndex()
   const { t, tWithParams } = useTranslations(lang)
   const variant = React.useMemo(() => parseVariantKey(variantKey), [variantKey])
-  const fare = React.useMemo(
-    () => resolveFareVariantForStop(fareIndex, variantKey, stopId),
-    [fareIndex, variantKey, stopId]
+  const isHoliday = React.useMemo(
+    () => (fareIndex ? isHolidayFareDay(new Date(), fareIndex.holidays ?? []) : false),
+    [fareIndex]
   )
+  const fare = React.useMemo(() => {
+    const resolved = resolveFareVariantForStop(fareIndex, variantKey, stopId)
+    // The TD GTFS matrix only has weekday fares. Do not render weekday
+    // origin/destination rows on a holiday when hk-bus-eta says the route
+    // charges a separate holiday fare.
+    if (resolved && isHoliday && resolved.hasHolidayFares) return null
+    return resolved
+  }, [fareIndex, variantKey, stopId, isHoliday])
   const inputKey = `${variantKey}|${stopId ?? ''}|${lang}`
   const [result, setResult] = React.useState<{ key: string; rows: FareRow[] } | null>(null)
   const rows = result?.key === inputKey ? result.rows : []

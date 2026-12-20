@@ -62,13 +62,15 @@
  *
  * Fare contract (public/fares/fares.json):
  *   { "updated": "YYYY-MM-DD",
+ *     "holidays": ["YYYY-MM-DD", ...],
  *     "variants": {
  *       "<co>|<ROUTE>|<bound>|<serviceType>|<td_route_id>": {
  *         "stops": ["<app stop id>", ...],
  *         "fares": [
  *           [ [<lastDestIndex>, <price>], ... ] | null,
  *           ...
- *         ]
+ *         ],
+ *         "hasHolidayFares": true   // only when hk-bus-eta has holiday fares
  *       } } }
  * "stops" is the app route order and "fares" is parallel to it. Each range
  * covers every alighting stop up to and including lastDestIndex, so the
@@ -805,7 +807,15 @@ function buildFares({
       const serviceType = String(candidate.entry.serviceType ?? '')
       const key = `${candidate.keyCo}|${String(candidate.entry.route ?? '').toUpperCase()}|${candidate.bound}|${serviceType}|${routeId}`
       if (!out[key]) {
-        out[key] = result.table
+        const holidayFares = candidate.entry.faresHoliday
+        const hasHolidayFares = Array.isArray(holidayFares)
+          ? holidayFares.length > 0
+          : Boolean(
+              holidayFares &&
+              typeof holidayFares === 'object' &&
+              Object.values(holidayFares).some((list) => Array.isArray(list) && list.length > 0)
+            )
+        out[key] = hasHolidayFares ? { ...result.table, hasHolidayFares: true } : result.table
         pairCount += result.pairCount
       }
       return true
@@ -1723,7 +1733,11 @@ async function main() {
   const fareCount = keepExistingFares ? Number(manifest?.fares ?? 0) : builtFareCount
   const faresJson = keepExistingFares
     ? null
-    : JSON.stringify({ updated, variants: snapshot.fares ?? {} })
+    : JSON.stringify({
+        updated,
+        holidays: snapshot.holidays ?? [],
+        variants: snapshot.fares ?? {},
+      })
   const manifestJson =
     JSON.stringify({
       datasetDate: updated,

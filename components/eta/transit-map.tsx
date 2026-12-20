@@ -70,7 +70,7 @@ export type TransitMapProps = {
    * covered part of the map so fitted content stays visible above it.
    */
   fitPadding?: number | { top: number; right: number; bottom: number; left: number }
-  /** Recenter on this point when its identity changes (stop selection, follow mode). */
+  /** Pan and zoom to this point when its identity changes (stop selection, follow mode). */
   focusPoint?: { lat: number; lng: number; zoom?: number } | null
   ariaLabel?: string
 }
@@ -630,14 +630,13 @@ export function TransitMap({
     const last = lastFocusRef.current
     if (last && samePosition(last, focusPoint) && last.zoom === focusPoint.zoom) return
     lastFocusRef.current = focusPoint
-    // The card expansion already owns the frame budget. Recenter the map in
-    // one step once the card has settled instead of running a second
-    // multi-frame animation that competes with the sheet and device GPU.
-    // Keeping the current zoom avoids loading a fresh high-zoom tile set
-    // right after the card animation.
-    map.jumpTo({
+    // The card expansion already owns the frame budget. Start the camera
+    // pan and zoom once the card has settled so the two animations do not
+    // compete for the same frames.
+    map.flyTo({
       center: [focusPoint.lng, focusPoint.lat],
-      ...(focusPoint.zoom !== undefined ? { zoom: focusPoint.zoom } : {}),
+      zoom: focusPoint.zoom ?? map.getZoom(),
+      duration: 600,
       padding: fitPaddingOptions,
     })
   }, [fitPaddingKey, fitPaddingOptions, focusPoint, mapReady])

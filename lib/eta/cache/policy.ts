@@ -10,8 +10,8 @@ export type CacheEntryMeta = {
 }
 
 export const CACHE_POLICIES = {
-  // Live ETA responses stay fresh across the default 15s poll (and 10s
-  // option) so repeat polls are served from memory instead of upstream.
+  // Live ETA responses stay fresh across the 15s and 10s poll options so
+  // repeat polls are served from memory instead of upstream.
   // maxStaleMs matches the UI stale thresholds in lib/eta/stale.ts so a
   // failed refresh can still show stale data rather than erroring.
   kmbStopEta: { ttlMs: 30_000, maxStaleMs: 60_000, persist: false },

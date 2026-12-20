@@ -3,8 +3,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FavoritesAndRecents } from '@/components/eta/favorites'
+import { getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
+import type { EtaDbIndexes, StopRouteEntry } from '@/lib/eta/eta-db-index'
+import { usePaneStore } from '@/lib/eta/pane-store'
+import type { KmbStopSearchItem } from '@/lib/eta/types'
 import { fireEvent, render, screen } from '@/lib/test-utils'
 import { useAppStore, type FavoritesItem } from '@/lib/store'
+
+vi.mock('@/lib/eta/direct/eta-db', () => ({
+  getEtaDbIndexes: vi.fn(),
+}))
+
+const mockGetEtaDbIndexes = vi.mocked(getEtaDbIndexes)
 
 const FIRST: FavoritesItem = {
   id: 'mtr:CEN',
@@ -19,6 +29,39 @@ const SECOND: FavoritesItem = {
   title: 'Admiralty',
   line: 'TWL',
   sta: 'ADM',
+}
+
+const KAI_YIP_STOP: KmbStopSearchItem = {
+  stopId: 'S1',
+  nameEn: 'Kai Yip Estate',
+  nameTc: '啟業邨',
+  nameSc: '启业邨',
+  lat: 0,
+  lng: 0,
+  isKmb: true,
+}
+
+function setIndexData(
+  stopRoutesIndex: Map<string, StopRouteEntry[]>,
+  kmbStops: KmbStopSearchItem[] = [KAI_YIP_STOP]
+) {
+  mockGetEtaDbIndexes.mockResolvedValue({
+    kmbStops,
+    stopRoutesIndex,
+  } as unknown as EtaDbIndexes)
+}
+
+function stopRouteEntry(route: string, co: StopRouteEntry['co'] = 'kmb'): StopRouteEntry {
+  return {
+    stopId: 'S1',
+    co,
+    route,
+    bound: 'O',
+    serviceType: '1',
+    seq: 0,
+    gtfsId: '',
+    region: '',
+  }
 }
 
 function seedFavorites(favorites: FavoritesItem[]) {
@@ -64,5 +107,104 @@ describe('FavoritesAndRecents reorder handle', () => {
     expect(
       screen.getByRole('button', { name: 'Drag to reorder' }).getAttribute('aria-disabled')
     ).toBe('true')
+  })
+})
+
+describe('FavoritesAndRecents saved stop display', () => {
+  beforeEach(() => {
+    usePaneStore.setState({ kmbStops: [] })
+    mockGetEtaDbIndexes.mockReset()
+    setIndexData(new Map())
+    seedFavorites([])
+  })
+
+  it('drops the route count suffix and shows filtered route badges as the subtitle', async () => {
+    seedFavorites([
+      {
+        id: 'kmb:S1:adv:kmb|1A|O|1~kmb|2B|O|1:1',
+        mode: 'kmb',
+        title: 'Kai Yip Estate · 2 routes',
+        stopId: 'S1',
+        entries: [{ variantKey: 'kmb|1A|O|1' }, { variantKey: 'kmb|2B|O|1' }],
+      },
+    ])
+    renderFavorites()
+
+    expect(await screen.findByText('Kai Yip Estate')).toBeTruthy()
+    expect(screen.queryByText(/2 routes/)).toBeNull()
+    expect(await screen.findByText('1A')).toBeTruthy()
+    expect(await screen.findByText('2B')).toBeTruthy()
+  })
+
+  it('caps the subtitle at four badges plus an overflow count', async () => {
+    const entries = ['1A', '2B', '3C', '4D', '5E', '6F', '7G'].map((route) => ({
+      variantKey: `kmb|${route}|O|1`,
+    }))
+    seedFavorites([
+      {
+        id: 'kmb:S1:adv:seven:1',
+        mode: 'kmb',
+        title: 'Kai Yip Estate',
+        stopId: 'S1',
+        entries,
+      },
+    ])
+    renderFavorites()
+
+    expect(await screen.findByText('Kai Yip Estate')).toBeTruthy()
+    expect(await screen.findByText('1A')).toBeTruthy()
+    expect(await screen.findByText('2B')).toBeTruthy()
+    expect(await screen.findByText('3C')).toBeTruthy()
+    expect(await screen.findByText('4D')).toBeTruthy()
+    expect(await screen.findByText('+3')).toBeTruthy()
+    expect(screen.queryByText('5E')).toBeNull()
+  })
+
+  it('falls back to route badges serving the stop when no filter is set', async () => {
+    mockGetEtaDbIndexes.mockClear()
+    setIndexData(
+      new Map([['S1', [stopRouteEntry('2B', 'ctb'), stopRouteEntry('1A'), stopRouteEntry('1A')]]])
+    )
+    seedFavorites([
+      {
+        id: 'kmb:S1:__all__:1',
+        mode: 'kmb',
+        title: 'Kai Yip Estate',
+        stopId: 'S1',
+      },
+    ])
+    renderFavorites()
+
+    expect(await screen.findByText('Kai Yip Estate')).toBeTruthy()
+    expect(await screen.findByText('1A')).toBeTruthy()
+    expect(await screen.findByText('2B')).toBeTruthy()
+  })
+
+  it('shows no subtitle for saved routes and non-bus favorites', async () => {
+    seedFavorites([
+      {
+        id: 'kmb:route:kmb:1A:O:1',
+        mode: 'kmb',
+        type: 'route',
+        title: '1A',
+        route: '1A',
+        bound: 'O',
+        serviceType: '1',
+        destination: { en: 'Wan Chai', tc: '灣仔', sc: '湾仔' },
+      },
+      {
+        id: 'mtr:CEN',
+        mode: 'mtr',
+        title: 'Central',
+        line: 'TWL',
+        sta: 'CEN',
+      },
+    ])
+    renderFavorites()
+
+    expect(await screen.findByText('Wan Chai')).toBeTruthy()
+    expect(await screen.findByText('Central')).toBeTruthy()
+    expect(screen.queryByText('Unassigned')).toBeNull()
+    expect(screen.queryByText('未分組')).toBeNull()
   })
 })

@@ -43,11 +43,15 @@ import {
 import { Input } from '@/components/ui/input'
 import { LRT_STATIONS, type LrtStation } from '@/lib/data/lrt-stations'
 import { MTR_STATIONS, type MtrStation } from '@/lib/data/mtr-stations'
+import { getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
+import type { StopRouteEntry } from '@/lib/eta/eta-db-index'
+import { getFavoriteStopIds, getFavoriteSubtitleRoutes } from '@/lib/eta/favorite-routes'
 import { getLineColor, getMtrLineName } from '@/lib/eta/line-colors'
 import { collectKmbGroupMembers, buildGroupStopsItem } from '@/lib/eta/group-view'
 import { useTranslations } from '@/lib/eta/i18n'
 import { formatKmbRouteEndpointName, parseKmbStopNameCached } from '@/lib/eta/kmb-stop-name'
 import { pickLang, pickLangZh } from '@/lib/eta/pick-lang'
+import { sliceStopRoutesForDisplay } from '@/lib/eta/stop-routes'
 import { isKmbStop } from '@/lib/eta/types'
 import type { KmbStopSearchItem, UiLanguage } from '@/lib/eta/types'
 import { getReadableForeground } from '@/lib/ui/color'
@@ -65,15 +69,12 @@ function pickKmbStopTitle(stop: KmbStopSearchItem, lang: UiLanguage) {
   return pickLang({ en: stop.nameEn, tc: stop.nameTc, sc: stop.nameSc }, lang)
 }
 
-function formatRouteCount(count: number, t: (key: string) => string) {
-  return ` · ${count} ${count === 1 ? t('kmb.routeSingular') : t('kmb.routes')}`
-}
-
 type DisplayMaps = {
   kmbStopsById: Map<string, KmbStopSearchItem>
   kmbStopIndexById: Map<string, number>
   mtrStationsBySta: Map<string, MtrStation>
   lrtStationsById: Map<string, LrtStation>
+  stopRoutesIndex: ReadonlyMap<string, ReadonlyArray<StopRouteEntry>> | null
 }
 
 /**
@@ -145,9 +146,9 @@ const FavoriteItemDisplay = React.memo(function FavoriteItemDisplay({
       )
     }
 
-    // For "contains" queries, keep the static title
+    // Contains queries regenerate the title so old saves drop the route suffix.
     if ('query' in item) {
-      return <span className="truncate">{item.title}</span>
+      return <span className="truncate">{`${t('common.searchContainsPrefix')}${item.query}`}</span>
     }
 
     // Single stop
@@ -160,20 +161,7 @@ const FavoriteItemDisplay = React.memo(function FavoriteItemDisplay({
           lang,
         })
 
-        // Build suffix from saved data
-        let suffix = ''
-        if (item.entries?.length) {
-          suffix = formatRouteCount(item.entries.length, t)
-        } else if (item.route) {
-          suffix = ` · ${item.route}`
-        }
-
-        return (
-          <span className="truncate">
-            {name}
-            {suffix}
-          </span>
-        )
+        return <span className="truncate">{name}</span>
       }
     }
 
@@ -198,20 +186,7 @@ const FavoriteItemDisplay = React.memo(function FavoriteItemDisplay({
           lang,
         })
 
-        // Build suffix from saved data
-        let suffix = ''
-        if (item.entries?.length) {
-          suffix = formatRouteCount(item.entries.length, t)
-        } else if (item.route) {
-          suffix = ` · ${item.route}`
-        }
-
-        return (
-          <span className="truncate">
-            {name}
-            {suffix}
-          </span>
-        )
+        return <span className="truncate">{name}</span>
       }
     }
   }
@@ -288,7 +263,6 @@ type FavoriteRowProps = {
   item: FavoritesItem
   lang: UiLanguage
   maps: DisplayMaps
-  groupName: string
   favoritesGroups: FavoritesGroup[]
   t: (key: string) => string
   onSelect: (item: FavoritesItem) => void
@@ -309,7 +283,6 @@ function FavoriteRow({
   item,
   lang,
   maps,
-  groupName,
   favoritesGroups,
   t,
   onSelect,
@@ -337,6 +310,11 @@ function FavoriteRow({
     }
     prevPinned.current = item.pinned
   }, [item.pinned])
+
+  const subtitleRoutes = getFavoriteSubtitleRoutes(item, maps.stopRoutesIndex)
+  const { visible: visibleSubtitleRoutes, overflow: overflowSubtitleRoutes } =
+    sliceStopRoutesForDisplay(subtitleRoutes)
+  const hasSubtitle = Boolean(item.pinned || subtitleRoutes.length)
 
   const content = (
     <div className="flex items-center gap-3">
@@ -401,16 +379,31 @@ function FavoriteRow({
         <div className="m3-body-md text-on-surface truncate font-medium">
           <FavoriteItemDisplay item={item} lang={lang} maps={maps} t={t} />
         </div>
-        <div className="text-on-surface-variant m3-body-md truncate">
-          {item.pinned ? (
-            <span className={cn('inline-flex', pinPopped && 'ui-fav-pop')}>
-              {`${t('favorites.pinned')} · `}
-            </span>
-          ) : (
-            ''
-          )}
-          {groupName}
-        </div>
+        {hasSubtitle && (
+          <div className="text-on-surface-variant m3-body-md mt-0.5 flex flex-wrap items-center gap-1">
+            {item.pinned ? (
+              <span
+                className={cn('inline-flex shrink-0 items-center gap-1', pinPopped && 'ui-fav-pop')}
+              >
+                {t('favorites.pinned')}
+                {visibleSubtitleRoutes.length > 0 ? <span aria-hidden="true">·</span> : null}
+              </span>
+            ) : null}
+            {visibleSubtitleRoutes.map((badge) => (
+              <RouteBadge
+                key={`${badge.co}:${badge.route}`}
+                route={badge.route}
+                company={badge.co}
+                size="sm"
+              />
+            ))}
+            {overflowSubtitleRoutes > 0 ? (
+              <span className="border-outline-variant/30 bg-surface-container text-on-surface-variant inline-flex shrink-0 items-center justify-center rounded-lg border px-2 py-0.5 text-xs font-semibold whitespace-nowrap">
+                +{overflowSubtitleRoutes}
+              </span>
+            ) : null}
+          </div>
+        )}
       </button>
       <FavoriteActions
         item={item}
@@ -695,6 +688,32 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
   const [activeTab, setActiveTab] = React.useState<'favorites' | 'recent'>('favorites')
   const [searchQuery, setSearchQuery] = React.useState('')
   const [selectedGroup, setSelectedGroup] = React.useState<string>('all')
+  const [kmbIndexData, setKmbIndexData] = React.useState<{
+    kmbStops: KmbStopSearchItem[]
+    stopRoutesIndex: ReadonlyMap<string, ReadonlyArray<StopRouteEntry>>
+  } | null>(null)
+
+  const hasKmbStopFavorite = React.useMemo(
+    () => favorites.some((item) => getFavoriteStopIds(item).length > 0),
+    [favorites]
+  )
+
+  React.useEffect(() => {
+    if (!hasKmbStopFavorite) return
+    let cancelled = false
+    getEtaDbIndexes()
+      .then((indexes) => {
+        if (cancelled) return
+        setKmbIndexData({
+          kmbStops: indexes.kmbStops,
+          stopRoutesIndex: indexes.stopRoutesIndex,
+        })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [hasKmbStopFavorite])
 
   const dateFormatter = React.useMemo(
     () =>
@@ -711,14 +730,18 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
   const maps = React.useMemo<DisplayMaps>(() => {
     const mtrStationsBySta = new Map(MTR_STATIONS.map((station) => [station.sta, station]))
     const lrtStationsById = new Map(LRT_STATIONS.map((station) => [station.stationId, station]))
-    const kmbStopsById = !kmbStops
-      ? new Map<string, KmbStopSearchItem>()
-      : new Map(kmbStops.map((stop) => [stop.stopId, stop]))
-    const kmbStopIndexById = !kmbStops
-      ? new Map<string, number>()
-      : new Map(kmbStops.map((stop, index) => [stop.stopId, index]))
-    return { kmbStopsById, kmbStopIndexById, mtrStationsBySta, lrtStationsById }
-  }, [kmbStops])
+    const kmbStopsSource =
+      kmbStops.length > 0 ? kmbStops : (kmbIndexData?.kmbStops ?? ([] as KmbStopSearchItem[]))
+    const kmbStopsById = new Map(kmbStopsSource.map((stop) => [stop.stopId, stop]))
+    const kmbStopIndexById = new Map(kmbStopsSource.map((stop, index) => [stop.stopId, index]))
+    return {
+      kmbStopsById,
+      kmbStopIndexById,
+      mtrStationsBySta,
+      lrtStationsById,
+      stopRoutesIndex: kmbIndexData?.stopRoutesIndex ?? null,
+    }
+  }, [kmbStops, kmbIndexData])
 
   const { t } = useTranslations(lang)
 
@@ -983,7 +1006,6 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
                         item={f}
                         lang={lang}
                         maps={maps}
-                        groupName={groupNameById.get(f.groupId ?? '') ?? t('favorites.unassigned')}
                         favoritesGroups={favoritesGroups}
                         t={t}
                         onSelect={onSelect}
@@ -1014,9 +1036,6 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
                                 item={f}
                                 lang={lang}
                                 maps={maps}
-                                groupName={
-                                  groupNameById.get(f.groupId ?? '') ?? t('favorites.unassigned')
-                                }
                                 favoritesGroups={favoritesGroups}
                                 t={t}
                                 onSelect={onSelect}
@@ -1040,9 +1059,6 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
                                 item={f}
                                 lang={lang}
                                 maps={maps}
-                                groupName={
-                                  groupNameById.get(f.groupId ?? '') ?? t('favorites.unassigned')
-                                }
                                 favoritesGroups={favoritesGroups}
                                 t={t}
                                 onSelect={onSelect}
@@ -1080,9 +1096,6 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
                                 item={f}
                                 lang={lang}
                                 maps={maps}
-                                groupName={
-                                  groupNameById.get(f.groupId ?? '') ?? t('favorites.unassigned')
-                                }
                                 favoritesGroups={favoritesGroups}
                                 t={t}
                                 onSelect={onSelect}
@@ -1106,9 +1119,6 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
                                 item={f}
                                 lang={lang}
                                 maps={maps}
-                                groupName={
-                                  groupNameById.get(f.groupId ?? '') ?? t('favorites.unassigned')
-                                }
                                 favoritesGroups={favoritesGroups}
                                 t={t}
                                 onSelect={onSelect}

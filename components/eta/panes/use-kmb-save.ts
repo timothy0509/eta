@@ -67,14 +67,6 @@ export function useKmbSave({
       ? routeFilter.entries.map((e) => ({ variantKey: e.variantKey }))
       : undefined
 
-    const routeCount = routeFilter.entries?.length ?? 0
-    const routeSuffix =
-      routeCount > 0
-        ? ` \u00b7 ${routeCount} ${routeCount === 1 ? translations.kmb.routeSingular[lang] : translations.kmb.routes[lang]}`
-        : route
-          ? ` \u00b7 ${route}`
-          : ''
-
     const stopId =
       kmbQuery?.mode === 'stop'
         ? kmbQuery.stopId
@@ -107,7 +99,7 @@ export function useKmbSave({
         isKmb: isKmbStop(stop),
         lang,
       })
-      const title = `${name}${routeSuffix}`
+      const title = name
 
       const idPart = filterIdToken(route, routeFilter.entries)
       item = {
@@ -128,7 +120,7 @@ export function useKmbSave({
         isKmb: isKmbStop(firstStop),
         lang,
       })
-      const title = `${name}${routeSuffix}`
+      const title = name
 
       const idPart = filterIdToken(route, routeFilter.entries)
       item = {
@@ -140,7 +132,7 @@ export function useKmbSave({
         entries: entriesForSave,
       }
     } else if (containsQuery.length >= 3) {
-      const title = `${translations.common.searchContainsPrefix[lang]}${containsQuery}${routeSuffix}`
+      const title = `${translations.common.searchContainsPrefix[lang]}${containsQuery}`
 
       const idPart = filterIdToken(route, routeFilter.entries)
       item = {

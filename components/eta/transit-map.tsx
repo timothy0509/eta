@@ -617,7 +617,13 @@ export function TransitMap({
         hasPoints = true
       }
     }
-    if (hasPoints) map.fitBounds(bounds, { padding: fitPaddingOptions, maxZoom: 14.5 })
+    if (hasPoints) {
+      map.fitBounds(bounds, {
+        padding: fitPaddingOptions,
+        absolutePadding: true,
+        maxZoom: 14.5,
+      })
+    }
   }, [fitKey, fitPaddingKey, fitPaddingOptions, mapReady, markers, polylines])
 
   React.useEffect(() => {

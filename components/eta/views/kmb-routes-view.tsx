@@ -111,6 +111,18 @@ const TransitMap = dynamic(
   }
 )
 
+// Desktop overlay panel: left-4 (16px) + w-[400px]. The 48px edge margin
+// matches TransitMap's default, so subtracting it from both sides leaves the
+// apparent center at the midpoint of the map area right of the panel.
+const DESKTOP_PANEL_RIGHT_EDGE_PX = 16 + 400
+const DESKTOP_MAP_EDGE_PADDING_PX = 48
+const DESKTOP_MAP_FIT_PADDING = {
+  top: DESKTOP_MAP_EDGE_PADDING_PX,
+  right: DESKTOP_MAP_EDGE_PADDING_PX,
+  bottom: DESKTOP_MAP_EDGE_PADDING_PX,
+  left: DESKTOP_PANEL_RIGHT_EDGE_PX + DESKTOP_MAP_EDGE_PADDING_PX,
+}
+
 type RouteVariant = {
   key: string
   co: string
@@ -2170,6 +2182,7 @@ export function KmbRoutesView({
           polylines={isRouteSelected ? mapPolylines : []}
           zoom={isRouteSelected ? 13 : 11}
           fitKey={currentVariant?.key ?? null}
+          fitPadding={DESKTOP_MAP_FIT_PADDING}
           focusPoint={focusPoint}
           onMarkerClick={handleMapStopClick}
           ariaLabel={t('common.mapInteractive')}

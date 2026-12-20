@@ -46,7 +46,8 @@ A clean, fast ETA (Estimated Time of Arrival) web application for Hong Kong publ
 - **UI**: React 19
 - **Styling**: Tailwind CSS v4 + shadcn/ui components
 - **State Management**: Zustand (persisted to localStorage)
-- **Language**: TypeScript
+- **Language**: TypeScript 7
+- **Linting**: Oxlint
 - **Testing**: Vitest
 - **Search**: Fuse.js (fuzzy matching)
 - **Package Manager**: bun (preferred, via `bun.lock`) with npm/yarn/pnpm support
@@ -74,7 +75,7 @@ The guide covers:
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22+
 - npm, yarn, pnpm, or bun
 
 ### Installation
@@ -108,6 +109,22 @@ npm start
 # Or with bun
 bun run build
 bun start
+```
+
+### Code Quality
+
+```bash
+# Lint with Oxlint
+bun run lint
+
+# Type-check with TypeScript
+bunx tsc --noEmit
+
+# Run tests
+bun run test
+
+# Check formatting
+bun run format:check
 ```
 
 ### Fare Data

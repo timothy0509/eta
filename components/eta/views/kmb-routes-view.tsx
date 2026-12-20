@@ -578,7 +578,7 @@ function KmbRouteStopList({
     }
     // listKey already remounts this list on variant change, and the key
     // string is cheaper to depend on than the whole variant object.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [listKey])
 
   const { t } = useTranslations(lang)

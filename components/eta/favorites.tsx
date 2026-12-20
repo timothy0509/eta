@@ -763,6 +763,8 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
   }
 
   const groupedRecents = React.useMemo(() => {
+    // Recents are grouped into relative day buckets when the list changes.
+    // oxlint-disable-next-line react/purity
     const now = new Date()
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000)

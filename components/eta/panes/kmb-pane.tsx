@@ -92,14 +92,22 @@ type RouteStopIndex = {
 
 function buildRouteStopIndex(routeStops: KmbRouteStopLite[]): RouteStopIndex {
   const byStopId = new Map<string, Set<string>>()
+  // Route-stop rows repeat the same ~4k variants across ~78k stops; compute
+  // each variant key once instead of resolving the company per row.
+  const variantKeys = new Map<string, string>()
   for (const entry of routeStops) {
-    const key = routeVariantKey({
-      co: entry.co,
-      route: entry.route,
-      bound: entry.bound,
-      serviceType: entry.serviceType,
-      gtfsId: entry.gtfsId,
-    })
+    const cacheKey = `${entry.co}\u0000${entry.route}\u0000${entry.bound}\u0000${entry.serviceType}\u0000${entry.gtfsId}`
+    let key = variantKeys.get(cacheKey)
+    if (key === undefined) {
+      key = routeVariantKey({
+        co: entry.co,
+        route: entry.route,
+        bound: entry.bound,
+        serviceType: entry.serviceType,
+        gtfsId: entry.gtfsId,
+      })
+      variantKeys.set(cacheKey, key)
+    }
     let set = byStopId.get(entry.stopId)
     if (!set) {
       set = new Set()
@@ -108,6 +116,77 @@ function buildRouteStopIndex(routeStops: KmbRouteStopLite[]): RouteStopIndex {
     set.add(key)
   }
   return { byStopId, version: routeStops.length }
+}
+
+// Derived indexes survive view switches: the stop and route-stop arrays are
+// shared through the pane store, so rebuilding these ~78k-row maps on every
+// remount only stalled the next view animation.
+const stopSearchIndexCache = new WeakMap<KmbStopSearchItem[], Map<UiLanguage, StopSearchIndex>>()
+const routeStopIndexCache = new WeakMap<KmbRouteStopLite[], RouteStopIndex>()
+const stopRoutesByIdCache = new WeakMap<
+  KmbRouteStopLite[],
+  Map<string, ReturnType<typeof buildStopRoutesIndex>>
+>()
+const stopCompaniesByIdCache = new WeakMap<
+  KmbRouteStopLite[],
+  ReturnType<typeof buildStopCompaniesIndex>
+>()
+const stopsByIdCache = new WeakMap<KmbStopSearchItem[], Map<string, KmbStopSearchItem>>()
+
+function getStopSearchIndexCached(stops: KmbStopSearchItem[], lang: UiLanguage): StopSearchIndex {
+  let byLang = stopSearchIndexCache.get(stops)
+  if (!byLang) {
+    byLang = new Map()
+    stopSearchIndexCache.set(stops, byLang)
+  }
+  const cached = byLang.get(lang)
+  if (cached) return cached
+  const index = buildStopSearchIndex(stops, lang)
+  byLang.set(lang, index)
+  return index
+}
+
+function getRouteStopIndexCached(routeStops: KmbRouteStopLite[]): RouteStopIndex {
+  const cached = routeStopIndexCache.get(routeStops)
+  if (cached) return cached
+  const index = buildRouteStopIndex(routeStops)
+  routeStopIndexCache.set(routeStops, index)
+  return index
+}
+
+function getStopRoutesByIdCached(
+  routeStops: KmbRouteStopLite[],
+  preferred: string | null | undefined
+): ReturnType<typeof buildStopRoutesIndex> {
+  let byPreference = stopRoutesByIdCache.get(routeStops)
+  if (!byPreference) {
+    byPreference = new Map()
+    stopRoutesByIdCache.set(routeStops, byPreference)
+  }
+  const key = String(preferred ?? '')
+  const cached = byPreference.get(key)
+  if (cached) return cached
+  const index = buildStopRoutesIndex(routeStops, preferred)
+  byPreference.set(key, index)
+  return index
+}
+
+function getStopCompaniesByIdCached(
+  routeStops: KmbRouteStopLite[]
+): ReturnType<typeof buildStopCompaniesIndex> {
+  const cached = stopCompaniesByIdCache.get(routeStops)
+  if (cached) return cached
+  const index = buildStopCompaniesIndex(routeStops)
+  stopCompaniesByIdCache.set(routeStops, index)
+  return index
+}
+
+function getStopsByIdCached(stops: KmbStopSearchItem[]): Map<string, KmbStopSearchItem> {
+  const cached = stopsByIdCache.get(stops)
+  if (cached) return cached
+  const map = new Map(stops.map((stop) => [stop.stopId, stop]))
+  stopsByIdCache.set(stops, map)
+  return map
 }
 
 export type KmbPaneState = {
@@ -168,9 +247,7 @@ export function KmbPane({
   const [loadingStops, setLoadingStops] = React.useState(false)
   const [stopsError, setStopsError] = React.useState<string | null>(null)
 
-  const kmbStopsById = React.useMemo(() => {
-    return new Map(kmbStops.map((stop) => [stop.stopId, stop]))
-  }, [kmbStops])
+  const kmbStopsById = React.useMemo(() => getStopsByIdCached(kmbStops), [kmbStops])
 
   const kmbRouteStops = usePaneStore((s) => s.kmbRouteStops)
   const setKmbRouteStops = usePaneStore((s) => s.setKmbRouteStops)
@@ -219,26 +296,30 @@ export function KmbPane({
   // is normalized once per pane load instead of once per consumer.
   // version is a length stamp only; the memo key includes lang because the
   // parsed rows are language-specific.
-  const stopSearchIndex = React.useMemo<StopSearchIndex>(() => {
-    return buildStopSearchIndex(kmbStops, lang)
-  }, [kmbStops, lang])
+  const stopSearchIndex = React.useMemo<StopSearchIndex>(
+    () => getStopSearchIndexCached(kmbStops, lang),
+    [kmbStops, lang]
+  )
 
   // ========== OPTIMIZATION: Build route-stop index once when routeStops load ==========
-  const routeStopIndex = React.useMemo<RouteStopIndex>(() => {
-    return buildRouteStopIndex(kmbRouteStops)
-  }, [kmbRouteStops])
+  const routeStopIndex = React.useMemo<RouteStopIndex>(
+    () => getRouteStopIndexCached(kmbRouteStops),
+    [kmbRouteStops]
+  )
 
   // stopId -> distinct routes for the search dropdown badges. Built once per
   // route-stop load (the table itself is cached 24h in memory + IDB), so
   // per-keystroke lookups are Map gets, not fetches or rescans. Joint
   // badges follow the settings operator, matching the rest of the app.
-  const stopRoutesById = React.useMemo(() => {
-    return buildStopRoutesIndex(kmbRouteStops, jointRouteInfoOperator)
-  }, [kmbRouteStops, jointRouteInfoOperator])
+  const stopRoutesById = React.useMemo(
+    () => getStopRoutesByIdCached(kmbRouteStops, jointRouteInfoOperator),
+    [kmbRouteStops, jointRouteInfoOperator]
+  )
 
-  const stopCompaniesById = React.useMemo(() => {
-    return buildStopCompaniesIndex(kmbRouteStops)
-  }, [kmbRouteStops])
+  const stopCompaniesById = React.useMemo(
+    () => getStopCompaniesByIdCached(kmbRouteStops),
+    [kmbRouteStops]
+  )
 
   // Compute all stop IDs for the current query
   const allStopIds = React.useMemo(() => {

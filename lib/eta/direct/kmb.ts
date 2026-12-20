@@ -1,12 +1,6 @@
 import type { AppCompany } from '@/lib/eta/companies'
 
-import {
-  KMB_ROUTES_CACHE_KEY,
-  KMB_ROUTE_STOPS_CACHE_KEY,
-  KMB_STOPS_CACHE_KEY,
-  kmbStopEtaKey,
-} from '@/lib/eta/cache/keys'
-import { isKmbStop } from '@/lib/eta/types'
+import { KMB_ROUTES_CACHE_KEY, kmbStopEtaKey } from '@/lib/eta/cache/keys'
 import { CACHE_POLICIES } from '@/lib/eta/cache/policy'
 import type { KmbRouteStopLite } from '@/lib/eta/client'
 import {
@@ -15,7 +9,6 @@ import {
   getEtaDbIndexes,
   listKmbRouteStops,
   listKmbRoutes,
-  listKmbStops,
   type KmbEta,
 } from '@/lib/eta/direct/eta-db'
 import { computeEtaLeg, getCachedKmbVariantStops, getStopToTerminusFare } from '@/lib/eta/kmb-fares'
@@ -23,17 +16,6 @@ import { promisePool } from '@/lib/eta/promise-pool'
 
 import { getAdaptiveConcurrency } from '@/lib/eta/http'
 import { getCachedValue, normalizeDirection } from '@/lib/eta/direct/shared'
-
-export type KmbStop = {
-  stop: string
-  co?: string
-  name_en: string
-  name_tc: string
-  name_sc: string
-  lat: string | number
-  long: string | number
-  isKmb: boolean
-}
 
 export type KmbEtaEntry = {
   co: string
@@ -97,28 +79,6 @@ function mapKmbEtaEntry(eta: KmbEta, stopId: string): KmbEtaEntry {
   }
 }
 
-export async function getKmbStops(): Promise<KmbStop[]> {
-  const { value } = await getCachedValue({
-    key: KMB_STOPS_CACHE_KEY,
-    policyKey: 'etaDb',
-    policy: CACHE_POLICIES.etaDb,
-    fetcher: async () => {
-      const stops = await listKmbStops()
-      return stops.map((stop) => ({
-        stop: stop.stopId,
-        name_en: stop.nameEn,
-        name_tc: stop.nameTc,
-        name_sc: stop.nameSc,
-        lat: stop.lat,
-        long: stop.lng,
-        isKmb: isKmbStop(stop),
-      }))
-    },
-  })
-
-  return value
-}
-
 /**
  * Fetch ETAs at a stop using the Stop ETA API (one call returns every
  * route at the stop). Supersedes the old per-route getKmbEta helper.
@@ -130,50 +90,6 @@ export async function getKmbStopEta(stopId: string): Promise<KmbEtaEntry[]> {
     language: 'tc',
   })
   return etas.map((eta) => mapKmbEtaEntry(eta, stopId))
-}
-
-export type KmbRouteStopEntry = {
-  co: AppCompany
-  route: string
-  bound: 'I' | 'O' | string
-  service_type: number | string
-  seq: number | string
-  stop: string
-  gtfsId: string
-  region: string
-  operators?: string[]
-  routeGroupKey?: string
-  jointVariantKey?: string
-  jointGroupKey?: string
-  siblingStopIds?: string[]
-}
-
-export async function getKmbRouteStops(): Promise<KmbRouteStopEntry[]> {
-  const { value } = await getCachedValue({
-    key: KMB_ROUTE_STOPS_CACHE_KEY,
-    policyKey: 'etaDb',
-    policy: CACHE_POLICIES.etaDb,
-    fetcher: async () => {
-      const routeStops = await listKmbRouteStops()
-      return routeStops.map((entry) => ({
-        co: entry.co,
-        route: entry.route,
-        bound: entry.bound,
-        service_type: entry.serviceType,
-        seq: entry.seq,
-        stop: entry.stopId,
-        gtfsId: entry.gtfsId,
-        region: entry.region,
-        operators: entry.operators,
-        routeGroupKey: entry.routeGroupKey,
-        jointVariantKey: entry.jointVariantKey,
-        jointGroupKey: entry.jointGroupKey,
-        siblingStopIds: entry.siblingStopIds,
-      }))
-    },
-  })
-
-  return value
 }
 
 export type KmbRouteInfo = {

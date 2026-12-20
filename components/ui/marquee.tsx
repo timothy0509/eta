@@ -3,6 +3,62 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
+type MarqueeMeasureTask = { container: HTMLElement; check: () => void }
+
+// One shared observer/rAF batches every Marquee measurement on a screen. The
+// old per-instance ResizeObserver + rAF setup spawned dozens of observers and
+// callbacks when the routes list mounted.
+const marqueeTasks = new Set<MarqueeMeasureTask>()
+const taskByContainer = new WeakMap<Element, MarqueeMeasureTask>()
+const dirtyMarqueeTasks = new Set<MarqueeMeasureTask>()
+let sharedMarqueeRaf = 0
+let sharedMarqueeObserver: ResizeObserver | null = null
+const MARQUEE_SLICE_MS = 4
+
+function scheduleMarqueeMeasure(): void {
+  if (sharedMarqueeRaf) return
+  sharedMarqueeRaf = requestAnimationFrame(flushMarqueeMeasure)
+}
+
+function flushMarqueeMeasure(): void {
+  sharedMarqueeRaf = 0
+  const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  for (const task of Array.from(dirtyMarqueeTasks)) {
+    dirtyMarqueeTasks.delete(task)
+    if (!marqueeTasks.has(task)) continue
+    task.check()
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (now - start >= MARQUEE_SLICE_MS) break
+  }
+  if (dirtyMarqueeTasks.size > 0) scheduleMarqueeMeasure()
+}
+
+function registerMarquee(container: HTMLElement, check: () => void): () => void {
+  const task: MarqueeMeasureTask = { container, check }
+  marqueeTasks.add(task)
+  taskByContainer.set(container, task)
+  dirtyMarqueeTasks.add(task)
+  if (typeof ResizeObserver !== 'undefined') {
+    if (!sharedMarqueeObserver) {
+      sharedMarqueeObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const target = taskByContainer.get(entry.target)
+          if (target && marqueeTasks.has(target)) dirtyMarqueeTasks.add(target)
+        }
+        scheduleMarqueeMeasure()
+      })
+    }
+    sharedMarqueeObserver.observe(container)
+  }
+  scheduleMarqueeMeasure()
+  return () => {
+    marqueeTasks.delete(task)
+    dirtyMarqueeTasks.delete(task)
+    taskByContainer.delete(container)
+    sharedMarqueeObserver?.unobserve(container)
+  }
+}
+
 type Props = {
   children: React.ReactNode
   className?: string
@@ -84,25 +140,9 @@ export function Marquee({ children, className, speed = 30, title }: Props) {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-    // Small delay to ensure DOM is ready
-    let raf = requestAnimationFrame(check)
-
-    // jsdom and SSR have no ResizeObserver; without it the initial
-    // measurement stands and content stays static, which is fine.
-    if (typeof ResizeObserver === 'undefined') {
-      return () => cancelAnimationFrame(raf)
-    }
-
-    const resizeObserver = new ResizeObserver(() => {
-      cancelAnimationFrame(raf)
-      raf = requestAnimationFrame(check)
-    })
-    resizeObserver.observe(container)
-
-    return () => {
-      cancelAnimationFrame(raf)
-      resizeObserver.disconnect()
-    }
+    // jsdom and SSR have no ResizeObserver; the shared scheduler still
+    // measures once on the next frame and content stays static otherwise.
+    return registerMarquee(container, check)
   }, [children, speed])
 
   return (

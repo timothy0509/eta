@@ -213,6 +213,15 @@ describe('KmbRoutesView auto-refresh', () => {
     expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBeGreaterThan(baseline)
   })
 
+  it('loads route stops when upstream serviceType is numeric', async () => {
+    vi.mocked(fetchKmbRouteStops).mockResolvedValue(
+      ROUTE_STOPS.map((stop) => ({ ...stop, serviceType: 1 })) as never
+    )
+    render(<KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} autoRefreshSeconds={15} />)
+    await settle()
+    expect(screen.getAllByText('Chung Wa Road').length).toBeGreaterThan(0)
+  })
+
   it('does not re-fetch when auto-refresh is off (0)', async () => {
     render(<KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} autoRefreshSeconds={0} />)
     await settle()

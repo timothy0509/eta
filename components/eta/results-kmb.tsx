@@ -39,6 +39,7 @@ import {
   normalizeOperator,
 } from '@/lib/eta/operator-colors'
 import { ResultsHeader } from '@/components/eta/results-header'
+import { ExpandedRowProvider, useExpandedRow } from '@/components/eta/expanded-row-context'
 import { isKmbStop } from '@/lib/eta/types'
 import type { KmbStopSearchItem, UiLanguage } from '@/lib/eta/types'
 import { cn } from '@/lib/utils'
@@ -244,8 +245,6 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
   lang,
   staggerClass,
   stopChips,
-  expanded,
-  onToggleExpand,
   scheduled,
 }: {
   variantKey: string
@@ -263,9 +262,6 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
   lang: UiLanguage
   staggerClass?: string
   stopChips: StopChips
-  expanded?: boolean
-  /** Stable handler; the row closes over its own variantKey so React.memo holds. */
-  onToggleExpand?: (key: string) => void
   /** Scheduled headway fallback from the TD GTFS index; rendered only when !hasEta */
   scheduled?: ScheduledFallback | null
 }) {
@@ -333,9 +329,10 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
   const stopScheduled = useHeadwaySchedule(baseKey, undefined, stopChips.stopId)
   const effectiveScheduled = headwayIndex ? stopScheduled : scheduled
 
-  const expandable = Boolean(onToggleExpand) && hasEta && items.length >= 1
-  const isExpanded = expandable && Boolean(expanded)
-  const onToggle = onToggleExpand ? () => onToggleExpand(variantKey) : undefined
+  const [expanded, toggleExpanded, hasExpandedController] = useExpandedRow(variantKey)
+  const expandable = hasEta && items.length >= 1 && hasExpandedController
+  const isExpanded = expandable && expanded
+  const onToggle = expandable ? toggleExpanded : undefined
 
   const fareLabel = fare ? formatFareHkd(fare.hkd) : null
   const codeLabel = [stopChips.platform, stopChips.stopCode].filter(Boolean).join(' · ') || null
@@ -393,54 +390,65 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
       </div>
     ) : null
 
-  const routeHeader = ({ showEta, showSubtitle }: { showEta: boolean; showSubtitle: boolean }) => (
-    <div className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <RouteBadge route={route} company={co} size="lg" />
-        <div className="min-w-0 flex-1 overflow-hidden">
-          <span className="sr-only">
-            {isJoint && first?.co
-              ? `${operatorName}, ${formatOperatorLabel(first.co, lang)} ${formatEtaOrdinals(1, lang)}`
-              : operatorName}
-          </span>
-          <Marquee
-            title={typeof label === 'string' ? label : undefined}
-            className="text-on-surface m3-body-md min-w-0 flex-1 font-medium"
+  const routeHeader = ({ showEta, showSubtitle }: { showEta: boolean; showSubtitle: boolean }) => {
+    const hasSubtitle = Boolean(fareCodeNode)
+    // Without a fare/code line the header is a single row, so expanding must
+    // leave the title in place instead of shifting it into the empty slot.
+    const shifted = hasSubtitle && !showSubtitle
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span
+            className="inline-flex shrink-0 transition-transform duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none"
+            style={{ transform: shifted ? 'translateY(-2px)' : undefined }}
           >
-            {label || t('common.route')}
-          </Marquee>
-          {fareCodeNode ? (
+            <RouteBadge route={route} company={co} size="lg" />
+          </span>
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <span className="sr-only">
+              {isJoint && first?.co
+                ? `${operatorName}, ${formatOperatorLabel(first.co, lang)} ${formatEtaOrdinals(1, lang)}`
+                : operatorName}
+            </span>
             <div
-              className={cn(
-                'ui-expand-panel grid motion-reduce:transition-none',
-                showSubtitle ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-              )}
-              aria-hidden={!showSubtitle}
+              className="transition-transform duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none"
+              style={{ transform: shifted ? 'translateY(7px)' : undefined }}
             >
-              <div className="min-h-0 overflow-hidden">
-                <div
-                  className={cn(
-                    'ui-expand-inner pt-0.5',
-                    showSubtitle ? 'translate-y-0' : '-translate-y-0.5'
-                  )}
-                >
-                  {fareCodeNode}
-                </div>
-              </div>
+              <Marquee
+                title={typeof label === 'string' ? label : undefined}
+                className="text-on-surface m3-body-md min-w-0 flex-1 font-medium"
+              >
+                {label || t('common.route')}
+              </Marquee>
             </div>
+            {fareCodeNode ? (
+              <div
+                className={cn(
+                  'pt-0.5 transition-[opacity,transform] duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none',
+                  showSubtitle ? 'opacity-100' : 'pointer-events-none opacity-0'
+                )}
+                style={{ transform: showSubtitle ? undefined : 'translateY(6px)' }}
+                aria-hidden={!showSubtitle}
+              >
+                {fareCodeNode}
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          {showEta && hasEta ? firstEtaNode : null}
+          {expandable ? (
+            <ChevronDown
+              className={cn(
+                'text-on-surface-variant ui-chevron h-4 w-4',
+                isExpanded && 'rotate-180'
+              )}
+            />
           ) : null}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {showEta && hasEta ? firstEtaNode : null}
-        {expandable ? (
-          <ChevronDown
-            className={cn('text-on-surface-variant ui-chevron h-4 w-4', isExpanded && 'rotate-180')}
-          />
-        ) : null}
-      </div>
-    </div>
-  )
+    )
+  }
 
   // Show every real departure, but keep placeholder rows (empty ETA with a
   // service-period remark) out of the grid.
@@ -652,6 +660,7 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
       className={staggerClass}
       panel={etaPanel}
       toggleLabel={`${route} ${label ?? ''} ${operatorName}`.trim()}
+      animateFlip
     >
       {routeHeader({ showEta: !isExpanded, showSubtitle: !isExpanded })}
     </ExpandableEtaRow>
@@ -670,8 +679,6 @@ const StopSection = React.memo(function StopSection({
   stopLookup,
   registerStopRef,
   stopChipsById,
-  expandedKey,
-  onToggleExpand,
   scheduledByBaseKey,
 }: {
   stopId: string
@@ -684,8 +691,6 @@ const StopSection = React.memo(function StopSection({
   stopLookup: Map<string, StopInfo>
   registerStopRef?: (stopId: string) => (el: HTMLElement | null) => void
   stopChipsById: Map<string, StopChips>
-  expandedKey?: string | null
-  onToggleExpand?: (key: string) => void
   scheduledByBaseKey?: Record<string, ScheduledFallback | null>
 }) {
   const { t } = useTranslations(lang)
@@ -730,8 +735,6 @@ const StopSection = React.memo(function StopSection({
                 stopChipsById.get(stopId) ?? getStopChips(g.items, stopLookup, stopChipsById, lang)
               }
               staggerClass={isFirst ? staggerClassForIndex(idx) : ''}
-              expanded={expandedKey === g.key}
-              onToggleExpand={onToggleExpand}
               scheduled={scheduledByBaseKey?.[g.baseKey] ?? null}
             />
           ))}
@@ -789,11 +792,6 @@ export const KmbResults = React.memo(function KmbResults({
   const hasStaleStops = Boolean(
     staleByStopId && Object.values(staleByStopId).some((entry) => entry.stale)
   )
-
-  const [expandedKey, setExpandedKey] = React.useState<string | null>(null)
-  const onToggleExpand = React.useCallback((key: string) => {
-    setExpandedKey((prev) => (prev === key ? null : key))
-  }, [])
 
   // Create a lookup map for stops by ID
   const stopLookup = React.useMemo(() => {
@@ -946,119 +944,115 @@ export const KmbResults = React.memo(function KmbResults({
         onRefresh={onRefresh}
       />
 
-      <div key={listSignature} className="space-y-2">
-        {error ? (
-          <p className="text-error m3-body-md" aria-live="polite">
-            {tWithParams('kmb.updateFailed', { error })}
-          </p>
-        ) : null}
-        {!hasQuery ? (
-          <EmptyState title={t('common.selectStop')} />
-        ) : useStopSections ? (
-          // Keyphrase mode: sectioned by stop with virtualization
-          <>
-            {visibleSortedStopIds.map((stopId, idx) => (
-              <StopSection
-                key={stopId}
-                stopId={stopId}
-                stopInfo={stopLookup.get(stopId)}
-                groups={sortedByStopId?.[stopId] ?? precomputedGroups?.byStopId[stopId] ?? []}
-                routeInfos={routeInfos}
-                faresByVariantKey={faresByVariantKey}
-                lang={lang}
-                isFirst={idx === 0}
-                stopLookup={stopLookup}
-                registerStopRef={registerStopRef}
-                stopChipsById={stopChipsById}
-                expandedKey={expandedKey}
-                onToggleExpand={onToggleExpand}
-                scheduledByBaseKey={scheduledByBaseKey}
-              />
-            ))}
-
-            {/* Infinite scroll sentinel */}
-            {hasMoreStops ? (
-              <div ref={sentinelRef} className="flex items-center justify-center py-4">
-                {loading ? (
-                  <div className="text-on-surface-variant m3-body-md flex items-center gap-2">
-                    <Loader2 className="ui-spin h-4 w-4" />
-                    {t('kmb.loadingMoreStops')}
-                  </div>
-                ) : (
-                  <div className="h-1" /> // Invisible sentinel
-                )}
-              </div>
-            ) : loadedStopIds!.length > 0 ? (
-              <div className="text-on-surface-variant m3-label-md py-2 text-center">
-                {tWithParams('kmb.allStopsLoaded', { count: loadedStopIds!.length })}
-              </div>
-            ) : null}
-          </>
-        ) : sortedFlat && !multipleStops ? (
-          <StaggerList>
-            {sortedFlat.map((g, idx) => {
-              const stopId = g.items[0]?.stop ? String(g.items[0].stop).trim() : null
-              const stopChips = stopId
-                ? (stopChipsById.get(stopId) ??
-                  getStopChips(g.items, stopLookup, stopChipsById, lang))
-                : getStopChips(g.items, stopLookup, stopChipsById, lang)
-              const staggerClass = staggerClassForIndex(idx)
-
-              return (
-                <RouteDepartureRow
-                  key={g.key}
-                  variantKey={g.key}
-                  baseKey={g.baseKey}
-                  items={g.items}
-                  hasEta={g.hasEta}
-                  hasFare={g.hasFare}
-                  isArrivingLeg={g.isArrivingLeg}
+      <div key={listSignature} className="space-y-2" data-expand-root>
+        <ExpandedRowProvider>
+          {error ? (
+            <p className="text-error m3-body-md" aria-live="polite">
+              {tWithParams('kmb.updateFailed', { error })}
+            </p>
+          ) : null}
+          {!hasQuery ? (
+            <EmptyState title={t('common.selectStop')} />
+          ) : useStopSections ? (
+            // Keyphrase mode: sectioned by stop with virtualization
+            <>
+              {visibleSortedStopIds.map((stopId, idx) => (
+                <StopSection
+                  key={stopId}
+                  stopId={stopId}
+                  stopInfo={stopLookup.get(stopId)}
+                  groups={sortedByStopId?.[stopId] ?? precomputedGroups?.byStopId[stopId] ?? []}
                   routeInfos={routeInfos}
                   faresByVariantKey={faresByVariantKey}
                   lang={lang}
-                  staggerClass={cn('ui-cv-row', staggerClass)}
-                  stopChips={stopChips}
-                  expanded={expandedKey === g.key}
-                  onToggleExpand={onToggleExpand}
-                  scheduled={scheduledByBaseKey[g.baseKey] ?? null}
+                  isFirst={idx === 0}
+                  stopLookup={stopLookup}
+                  registerStopRef={registerStopRef}
+                  stopChipsById={stopChipsById}
+                  scheduledByBaseKey={scheduledByBaseKey}
                 />
-              )
-            })}
-          </StaggerList>
-        ) : sortedGrouped.length === 0 ? (
-          <EmptyState title={formatNoScheduledText(t)} />
-        ) : (
-          <StaggerList>
-            {sortedGrouped.map((g, idx) => {
-              const stopId = g.items[0]?.stop ? String(g.items[0].stop).trim() : null
-              const stopChips = stopId
-                ? (stopChipsById.get(stopId) ??
-                  getStopChips(g.items, stopLookup, stopChipsById, lang))
-                : getStopChips(g.items, stopLookup, stopChipsById, lang)
-              const staggerClass = staggerClassForIndex(idx)
+              ))}
 
-              return (
-                <RouteDepartureRow
-                  key={g.key}
-                  variantKey={g.key}
-                  baseKey={g.baseKey}
-                  items={g.items}
-                  hasEta={g.hasEta}
-                  hasFare={g.hasFare}
-                  isArrivingLeg={g.isArrivingLeg}
-                  routeInfos={routeInfos}
-                  faresByVariantKey={faresByVariantKey}
-                  lang={lang}
-                  staggerClass={cn('ui-cv-row', staggerClass)}
-                  stopChips={stopChips}
-                  expanded={expandedKey === g.key}
-                  onToggleExpand={onToggleExpand}
-                  scheduled={scheduledByBaseKey[g.baseKey] ?? null}
-                />
-              )
-            })}
-          </StaggerList>
-        )}
+              {/* Infinite scroll sentinel */}
+              {hasMoreStops ? (
+                <div ref={sentinelRef} className="flex items-center justify-center py-4">
+                  {loading ? (
+                    <div className="text-on-surface-variant m3-body-md flex items-center gap-2">
+                      <Loader2 className="ui-spin h-4 w-4" />
+                      {t('kmb.loadingMoreStops')}
+                    </div>
+                  ) : (
+                    <div className="h-1" /> // Invisible sentinel
+                  )}
+                </div>
+              ) : loadedStopIds!.length > 0 ? (
+                <div className="text-on-surface-variant m3-label-md py-2 text-center">
+                  {tWithParams('kmb.allStopsLoaded', { count: loadedStopIds!.length })}
+                </div>
+              ) : null}
+            </>
+          ) : sortedFlat && !multipleStops ? (
+            <StaggerList>
+              {sortedFlat.map((g, idx) => {
+                const stopId = g.items[0]?.stop ? String(g.items[0].stop).trim() : null
+                const stopChips = stopId
+                  ? (stopChipsById.get(stopId) ??
+                    getStopChips(g.items, stopLookup, stopChipsById, lang))
+                  : getStopChips(g.items, stopLookup, stopChipsById, lang)
+                const staggerClass = staggerClassForIndex(idx)
+
+                return (
+                  <RouteDepartureRow
+                    key={g.key}
+                    variantKey={g.key}
+                    baseKey={g.baseKey}
+                    items={g.items}
+                    hasEta={g.hasEta}
+                    hasFare={g.hasFare}
+                    isArrivingLeg={g.isArrivingLeg}
+                    routeInfos={routeInfos}
+                    faresByVariantKey={faresByVariantKey}
+                    lang={lang}
+                    staggerClass={cn('ui-cv-row', staggerClass)}
+                    stopChips={stopChips}
+                    scheduled={scheduledByBaseKey[g.baseKey] ?? null}
+                  />
+                )
+              })}
+            </StaggerList>
+          ) : sortedGrouped.length === 0 ? (
+            <EmptyState title={formatNoScheduledText(t)} />
+          ) : (
+            <StaggerList>
+              {sortedGrouped.map((g, idx) => {
+                const stopId = g.items[0]?.stop ? String(g.items[0].stop).trim() : null
+                const stopChips = stopId
+                  ? (stopChipsById.get(stopId) ??
+                    getStopChips(g.items, stopLookup, stopChipsById, lang))
+                  : getStopChips(g.items, stopLookup, stopChipsById, lang)
+                const staggerClass = staggerClassForIndex(idx)
+
+                return (
+                  <RouteDepartureRow
+                    key={g.key}
+                    variantKey={g.key}
+                    baseKey={g.baseKey}
+                    items={g.items}
+                    hasEta={g.hasEta}
+                    hasFare={g.hasFare}
+                    isArrivingLeg={g.isArrivingLeg}
+                    routeInfos={routeInfos}
+                    faresByVariantKey={faresByVariantKey}
+                    lang={lang}
+                    staggerClass={cn('ui-cv-row', staggerClass)}
+                    stopChips={stopChips}
+                    scheduled={scheduledByBaseKey[g.baseKey] ?? null}
+                  />
+                )
+              })}
+            </StaggerList>
+          )}
+        </ExpandedRowProvider>
       </div>
     </div>
   )

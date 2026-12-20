@@ -60,7 +60,7 @@ export function RouteStopTimeline({
   className?: string
 }) {
   return (
-    <div className={cn('space-y-1.5 sm:space-y-2', className)}>
+    <div data-expand-root className={cn('space-y-1.5 sm:space-y-2', className)}>
       {React.Children.map(children, (child, idx) => (
         <div className={cn('ui-cv-row', staggerClassForIndex(idx))}>{child}</div>
       ))}
@@ -138,6 +138,7 @@ export function RouteStopCard({
       onToggle={onToggle}
       color={color}
       dense
+      animateFlip
       panel={
         <StopPanel>
           {panel}

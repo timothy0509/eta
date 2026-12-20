@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { idbDelete } from '@/lib/eta/cache/idb'
-import {
-  KMB_ROUTE_STOPS_MAPPED_CACHE_KEY,
-  KMB_ROUTES_MAPPED_CACHE_KEY,
-  KMB_STOPS_MAPPED_CACHE_KEY,
-} from '@/lib/eta/cache/keys'
+import { KMB_ROUTES_MAPPED_CACHE_KEY, KMB_STOPS_MAPPED_CACHE_KEY } from '@/lib/eta/cache/keys'
 import {
   fetchKmbRouteInfo,
   fetchKmbRoutes,
@@ -18,20 +14,21 @@ import {
   fetchKmbStopEtas as fetchKmbStopEtasDirect,
   getKmbRouteInfo,
   getKmbRouteList,
-  getKmbRouteStops,
-  getKmbStops,
   type KmbStopEtasResponse as DirectKmbStopEtasResponse,
 } from '@/lib/eta/direct/kmb'
-import { fetchLrtEtasForStop as fetchLrtEtasForStopDirect } from '@/lib/eta/direct/eta-db'
+import {
+  fetchLrtEtasForStop as fetchLrtEtasForStopDirect,
+  getEtaDbIndexes,
+  listKmbRouteStops,
+  listKmbStops,
+} from '@/lib/eta/direct/eta-db'
 import { getCachedValue } from '@/lib/eta/direct/shared'
 
 vi.mock('@/lib/eta/direct/kmb', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/eta/direct/kmb')>()
   return {
     ...original,
-    getKmbStops: vi.fn(),
     getKmbRouteInfo: vi.fn(),
-    getKmbRouteStops: vi.fn(),
     getKmbRouteList: vi.fn(),
     fetchKmbStopEtas: vi.fn(),
   }
@@ -42,6 +39,9 @@ vi.mock('@/lib/eta/direct/eta-db', async (importOriginal) => {
   return {
     ...original,
     fetchLrtEtasForStop: vi.fn(),
+    getEtaDbIndexes: vi.fn(),
+    listKmbStops: vi.fn(),
+    listKmbRouteStops: vi.fn(),
   }
 })
 
@@ -50,9 +50,10 @@ vi.mock('@/lib/eta/direct/shared', async (importOriginal) => {
   return { ...original, getCachedValue: vi.fn() }
 })
 
-const mockGetKmbStops = vi.mocked(getKmbStops)
+const mockGetEtaDbIndexes = vi.mocked(getEtaDbIndexes)
+const mockListKmbStops = vi.mocked(listKmbStops)
+const mockListKmbRouteStops = vi.mocked(listKmbRouteStops)
 const mockGetKmbRouteInfo = vi.mocked(getKmbRouteInfo)
-const mockGetKmbRouteStops = vi.mocked(getKmbRouteStops)
 const mockGetKmbRouteList = vi.mocked(getKmbRouteList)
 const mockFetchKmbStopEtasDirect = vi.mocked(fetchKmbStopEtasDirect)
 const mockFetchLrtEtasForStopDirect = vi.mocked(fetchLrtEtasForStopDirect)
@@ -74,15 +75,16 @@ function emptyStopEtas(): DirectKmbStopEtasResponse {
 
 async function clearMappedKeys() {
   await Promise.all(
-    [KMB_STOPS_MAPPED_CACHE_KEY, KMB_ROUTE_STOPS_MAPPED_CACHE_KEY, KMB_ROUTES_MAPPED_CACHE_KEY].map(
-      (key) => idbDelete(key).catch(() => false)
+    [KMB_STOPS_MAPPED_CACHE_KEY, KMB_ROUTES_MAPPED_CACHE_KEY].map((key) =>
+      idbDelete(key).catch(() => false)
     )
   )
 }
 
 describe('fetchKmbStops', () => {
   beforeEach(async () => {
-    mockGetKmbStops.mockReset()
+    mockGetEtaDbIndexes.mockReset()
+    mockListKmbStops.mockReset()
     mockGetCachedValue.mockReset()
     await clearMappedKeys()
     mockGetCachedValue.mockImplementation(async ({ fetcher }) => ({
@@ -93,105 +95,22 @@ describe('fetchKmbStops', () => {
     }))
   })
 
-  it('coerces string coords and drops stops with invalid coords', async () => {
-    mockGetKmbStops.mockResolvedValue([
+  it('serves stops through the persisted mapped-list cache', async () => {
+    mockListKmbStops.mockResolvedValue([
       {
-        stop: 'A',
-        name_en: 'Central',
-        name_tc: '中環',
-        name_sc: '中环',
-        lat: '22.28',
-        long: '114.15',
-        isKmb: true,
-      },
-      {
-        stop: 'B',
-        name_en: 'Bad NaN',
-        name_tc: '',
-        name_sc: '',
-        lat: 'NaN',
-        long: '114.15',
-        isKmb: true,
-      },
-      {
-        stop: 'C',
-        name_en: 'Empty',
-        name_tc: '',
-        name_sc: '',
-        lat: '',
-        long: '',
-        isKmb: true,
-      },
-      {
-        stop: 'D',
-        name_en: 'Null',
-        name_tc: '',
-        name_sc: '',
-        lat: null as unknown as number,
-        long: 114.15,
-        isKmb: true,
-      },
-      {
-        stop: 'E',
-        name_en: '',
-        name_tc: '沒有英文名',
-        name_sc: '',
+        stopId: 'A',
+        nameEn: 'Central',
+        nameTc: '中環',
+        nameSc: '中环',
         lat: 22.28,
-        long: 114.15,
-        isKmb: true,
-      },
-      {
-        stop: 'F',
-        name_en: 'Numbers',
-        name_tc: '',
-        name_sc: '',
-        lat: 22.3,
-        long: 114.16,
-        isKmb: false,
-      },
-      {
-        stop: 'G',
-        name_en: 'Missing',
-        name_tc: '',
-        name_sc: '',
-        lat: 22.3,
-        long: undefined as unknown as number,
+        lng: 114.15,
         isKmb: true,
       },
     ])
 
     const stops = await fetchKmbStops()
 
-    expect(stops.map((s) => s.stopId).sort()).toEqual(['A', 'F'])
-    expect(stops.find((s) => s.stopId === 'A')).toMatchObject({ lat: 22.28, lng: 114.15 })
-    expect(stops.find((s) => s.stopId === 'A')).toMatchObject({ isKmb: true })
-    expect(stops.find((s) => s.stopId === 'F')).toMatchObject({ isKmb: false })
-  })
-
-  it('defaults stale cached stops without the flag to non-KMB', async () => {
-    mockGetKmbStops.mockResolvedValue([
-      {
-        stop: 'X',
-        name_en: 'Central',
-        name_tc: '中環',
-        name_sc: '中环',
-        lat: 22.28,
-        long: 114.15,
-        isKmb: undefined as unknown as boolean,
-      },
-    ])
-
-    const stops = await fetchKmbStops()
-
-    expect(stops).toMatchObject([{ stopId: 'X', isKmb: false }])
-  })
-
-  it('routes through the mapped-keys cache with the static-list policy', async () => {
-    mockGetKmbStops.mockResolvedValue([])
-
-    await fetchKmbStops()
-
-    expect(mockGetCachedValue).toHaveBeenCalledTimes(1)
+    expect(stops).toMatchObject([{ stopId: 'A', isKmb: true }])
     expect(mockGetCachedValue).toHaveBeenCalledWith(
       expect.objectContaining({
         key: KMB_STOPS_MAPPED_CACHE_KEY,
@@ -199,30 +118,51 @@ describe('fetchKmbStops', () => {
       })
     )
   })
+
+  it('returns cached stops without waiting for the index warm-up', async () => {
+    const cachedStops = [
+      {
+        stopId: 'A',
+        nameEn: 'Central',
+        nameTc: '中環',
+        nameSc: '中环',
+        lat: 22.28,
+        lng: 114.15,
+        isKmb: true,
+      },
+    ]
+    mockGetCachedValue.mockResolvedValue({
+      value: cachedStops,
+      cached: true,
+      stale: false,
+      ageMs: null,
+    })
+    const warm = deferred<never>()
+    mockGetEtaDbIndexes.mockReturnValue(warm.promise)
+
+    const stops = await fetchKmbStops()
+
+    expect(stops).toBe(cachedStops)
+    expect(mockGetEtaDbIndexes).toHaveBeenCalledTimes(1)
+    warm.reject(new Error('index failed'))
+    await Promise.resolve()
+  })
 })
 
 describe('fetchKmbRouteStops', () => {
-  beforeEach(async () => {
-    mockGetKmbRouteStops.mockReset()
-    mockGetCachedValue.mockReset()
-    await clearMappedKeys()
-    mockGetCachedValue.mockImplementation(async ({ fetcher }) => ({
-      value: await (fetcher as () => Promise<never>)(),
-      cached: false,
-      stale: false,
-      ageMs: null,
-    }))
+  beforeEach(() => {
+    mockListKmbRouteStops.mockReset()
   })
 
-  it('maps entries and routes through the mapped-keys cache', async () => {
-    mockGetKmbRouteStops.mockResolvedValue([
+  it('returns the indexed route-stop rows directly without a second cache layer', async () => {
+    mockListKmbRouteStops.mockResolvedValue([
       {
         co: 'kmb',
         route: '1A',
         bound: 'O',
-        service_type: 1,
-        seq: '3',
-        stop: 'S1',
+        serviceType: '1',
+        seq: 3,
+        stopId: 'S1',
         gtfsId: '',
         region: '',
       },
@@ -231,13 +171,7 @@ describe('fetchKmbRouteStops', () => {
     const stops = await fetchKmbRouteStops()
 
     expect(stops).toMatchObject([{ route: '1A', seq: 3, stopId: 'S1' }])
-    expect(mockGetCachedValue).toHaveBeenCalledTimes(1)
-    expect(mockGetCachedValue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        key: KMB_ROUTE_STOPS_MAPPED_CACHE_KEY,
-        policyKey: 'kmbStaticList',
-      })
-    )
+    expect(mockListKmbRouteStops).toHaveBeenCalledTimes(1)
   })
 })
 

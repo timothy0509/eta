@@ -19,8 +19,13 @@ const MAX_STOP_ROUTE_BADGES = 5
 /** Visible badges when the list overflows; the rest fold into the +N pill. */
 const MAX_VISIBLE_BEFORE_OVERFLOW = 4
 
+// One shared collator. Calling String.localeCompare with an options object
+// rebuilds collation data on every comparison, which made sorting the badge
+// lists the single hottest function during startup.
+const badgeCollator = new Intl.Collator('en', { numeric: true })
+
 function compareBadges(a: StopRouteBadge, b: StopRouteBadge): number {
-  return a.route.localeCompare(b.route, 'en', { numeric: true }) || a.co.localeCompare(b.co, 'en')
+  return badgeCollator.compare(a.route, b.route) || badgeCollator.compare(a.co, b.co)
 }
 
 /**
@@ -35,7 +40,10 @@ export function buildStopRoutesIndex(
   rows: RouteStopRow[],
   preferred?: string | null
 ): Map<string, StopRouteBadge[]> {
-  const operatorsByStopRoute = new Map<string, Map<string, Set<string>>>()
+  // Most stop/route pairs are served by one operator, so keep a plain string
+  // until a second operator shows up. That avoids allocating a Set per pair
+  // across ~78k route-stop rows.
+  const operatorsByStopRoute = new Map<string, Map<string, string | string[]>>()
   for (const row of rows) {
     const stopId = String(row.stopId ?? '').trim()
     const route = String(row.route ?? '')
@@ -51,21 +59,26 @@ export function buildStopRoutesIndex(
       byRoute = new Map()
       operatorsByStopRoute.set(stopId, byRoute)
     }
-    let operators = byRoute.get(route)
-    if (!operators) {
-      operators = new Set()
-      byRoute.set(route, operators)
+    const existing = byRoute.get(route)
+    if (existing === undefined) {
+      byRoute.set(route, co)
+    } else if (typeof existing === 'string') {
+      if (existing !== co) byRoute.set(route, [existing, co])
+    } else if (!existing.includes(co)) {
+      existing.push(co)
     }
-    operators.add(co)
   }
 
   const out = new Map<string, StopRouteBadge[]>()
   for (const [stopId, byRoute] of operatorsByStopRoute) {
     const badges: StopRouteBadge[] = []
     for (const [route, operators] of byRoute) {
-      badges.push({ route, co: pickPrimaryOperator(operators, preferred) })
+      badges.push({
+        route,
+        co: typeof operators === 'string' ? operators : pickPrimaryOperator(operators, preferred),
+      })
     }
-    badges.sort(compareBadges)
+    if (badges.length > 1) badges.sort(compareBadges)
     out.set(stopId, badges)
   }
   return out
@@ -79,22 +92,24 @@ export function buildStopRoutesIndex(
  * jointly operated.
  */
 export function buildStopCompaniesIndex(rows: RouteStopRow[]): Map<string, StopOrderCompany[]> {
-  const companiesByStop = new Map<string, Set<StopOrderCompany>>()
+  const companiesByStop = new Map<string, StopOrderCompany | StopOrderCompany[]>()
   for (const row of rows) {
     const stopId = String(row.stopId ?? '').trim()
     if (!stopId) continue
     const co = normalizeStopOrderCompany(row.co ?? 'kmb')
     if (!co) continue
-    let companies = companiesByStop.get(stopId)
-    if (!companies) {
-      companies = new Set()
-      companiesByStop.set(stopId, companies)
+    const existing = companiesByStop.get(stopId)
+    if (existing === undefined) {
+      companiesByStop.set(stopId, co)
+    } else if (typeof existing === 'string') {
+      if (existing !== co) companiesByStop.set(stopId, [existing, co])
+    } else if (!existing.includes(co)) {
+      existing.push(co)
     }
-    companies.add(co)
   }
   const out = new Map<string, StopOrderCompany[]>()
   for (const [stopId, companies] of companiesByStop) {
-    out.set(stopId, Array.from(companies).sort())
+    out.set(stopId, typeof companies === 'string' ? [companies] : companies.sort())
   }
   return out
 }

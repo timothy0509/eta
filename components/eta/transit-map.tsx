@@ -70,7 +70,7 @@ export type TransitMapProps = {
    * covered part of the map so fitted content stays visible above it.
    */
   fitPadding?: number | { top: number; right: number; bottom: number; left: number }
-  /** Fly to this point when its identity changes (stop selection, follow mode). */
+  /** Pan and zoom to this point when its identity changes (stop selection, follow mode). */
   focusPoint?: { lat: number; lng: number; zoom?: number } | null
   ariaLabel?: string
 }
@@ -200,6 +200,10 @@ function setGeojsonSource(map: MapLibreMap, id: string, features: GeoJSON.Featur
   })
 }
 
+function syncMarkers(map: MapLibreMap, markers: MapMarker[]): void {
+  setGeojsonSource(map, STOPS_SOURCE, markers.map(stopFeature))
+}
+
 function syncOverlayData(
   map: MapLibreMap,
   data: {
@@ -208,7 +212,7 @@ function syncOverlayData(
     userLocation: MapUserLocation | null
   }
 ): void {
-  setGeojsonSource(map, STOPS_SOURCE, data.markers.map(stopFeature))
+  syncMarkers(map, data.markers)
   setGeojsonSource(
     map,
     ROUTE_SOURCE,
@@ -476,6 +480,9 @@ export function TransitMap({
         // Wheel hijacks page scroll while the cursor sits over the map card;
         // it is re-enabled by an explicit pointer interaction inside the map.
         scrollZoom: false,
+        // Selected-marker changes are instantaneous; label collisions do not
+        // need a 300 ms fade that keeps the map repainting.
+        fadeDuration: 0,
         // CJK codepoints rasterize locally from system fonts instead of
         // fetching CJK glyph ranges; only the small mirrored Latin/symbol
         // ranges in public/map/fonts are ever requested.
@@ -551,8 +558,27 @@ export function TransitMap({
   React.useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
-    syncOverlayData(map, dataRef.current)
-  }, [markers, polylines, userLocation, mapReady])
+    syncMarkers(map, markers)
+  }, [markers, mapReady])
+
+  React.useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    setGeojsonSource(
+      map,
+      ROUTE_SOURCE,
+      polylines.flatMap((line) => {
+        const feature = routeFeature(line)
+        return feature ? [feature] : []
+      })
+    )
+  }, [polylines, mapReady])
+
+  React.useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    setGeojsonSource(map, USER_SOURCE, userFeatures(userLocation ?? null))
+  }, [userLocation, mapReady])
 
   React.useEffect(() => {
     const map = mapRef.current
@@ -604,6 +630,9 @@ export function TransitMap({
     const last = lastFocusRef.current
     if (last && samePosition(last, focusPoint) && last.zoom === focusPoint.zoom) return
     lastFocusRef.current = focusPoint
+    // The card expansion already owns the frame budget. Start the camera
+    // pan and zoom once the card has settled so the two animations do not
+    // compete for the same frames.
     map.flyTo({
       center: [focusPoint.lng, focusPoint.lat],
       zoom: focusPoint.zoom ?? map.getZoom(),

@@ -546,7 +546,7 @@ export function TransitMap({
       setMapReady(false)
     }
     // The map mounts once; style/theme changes go through setStyle below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [])
 
   React.useEffect(() => {

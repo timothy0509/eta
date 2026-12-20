@@ -391,6 +391,8 @@ export function FullTimetable({
   if (bands.length === 0) {
     return <div className="text-on-surface-variant m3-body-md">{t('kmb.scheduleNoData')}</div>
   }
+  // The dialog is rendered on demand; resolving today's band from the current date is intentional.
+  // oxlint-disable-next-line react/purity
   const today = getDayType(new Date(), index.holidays)
   const active =
     bands.find((band) => band.id === tab) ??

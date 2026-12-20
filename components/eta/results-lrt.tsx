@@ -350,6 +350,7 @@ export const LrtResults = React.memo(function LrtResults({
 
   // A stale key would keep a same-named route expanded in the wrong station.
   React.useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect
     setExpandedKey(null)
   }, [stationId, title])
 

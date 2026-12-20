@@ -40,17 +40,26 @@ type RailChange = {
   heightDelta: number
 }
 
+type FollowerTotals = {
+  start: number
+  end: number
+}
+
 type FrameBatch = {
   frame: HTMLElement
   expandTotal: number
   collapseTotal: number
   cleanups: FlipCleanup[]
   rails: Map<HTMLElement, RailTotals>
+  followers: Map<HTMLElement, FollowerTotals>
+  waits: Promise<unknown>[]
 }
 
 type ActiveFrameSession = {
   frame: HTMLElement
+  frameBg: HTMLElement | null
   animations: Animation[]
+  waits: Promise<unknown>[]
   cleanups: FlipCleanup[]
 }
 
@@ -80,8 +89,11 @@ function cleanupFrameSession(state: FrameState, session: ActiveFrameSession): vo
       // Best effort.
     }
   }
-  session.frame.style.clipPath = ''
-  session.frame.style.willChange = ''
+  if (session.frameBg) {
+    session.frameBg.style.transform = ''
+    session.frameBg.style.transformOrigin = ''
+    session.frameBg.style.willChange = ''
+  }
   for (const cleanup of session.cleanups) cleanup()
 }
 
@@ -96,30 +108,44 @@ function finalizeFrameBatch(frame: HTMLElement): void {
   const batch = state.pending
   if (!batch || batch.frame !== frame) return
   state.pending = null
-  const { expandTotal, collapseTotal, cleanups, rails } = batch
+  const { expandTotal, collapseTotal, cleanups, rails, followers, waits } = batch
   if (cleanups.length === 0) return
   if (!frame.isConnected) {
     for (const cleanup of cleanups) cleanup()
     return
   }
 
-  const session: ActiveFrameSession = { frame, animations: [], cleanups }
+  const frameBg = frame.querySelector<HTMLElement>('[data-expand-frame-bg]')
+  const session: ActiveFrameSession = { frame, frameBg, animations: [], waits, cleanups }
   state.active = session
   try {
-    if (expandTotal > 0.5 || collapseTotal > 0.5) {
-      const radius = getComputedStyle(frame).borderRadius || '24px'
-      const startCut = Math.max(0, expandTotal)
-      const endCut = Math.max(0, collapseTotal)
-      const startClip = `inset(0px 0px ${startCut}px 0px round ${radius})`
-      const endClip = `inset(0px 0px ${endCut}px 0px round ${radius})`
-      frame.style.clipPath = startClip
-      frame.style.willChange = 'clip-path'
+    if (frameBg && (expandTotal > 0.5 || collapseTotal > 0.5)) {
+      const height = frameBg.getBoundingClientRect().height
+      if (height > 0) {
+        const startScale = Math.max(0, (height - expandTotal) / height)
+        const endScale = Math.max(0, (height - collapseTotal) / height)
+        frameBg.style.transformOrigin = 'top'
+        frameBg.style.willChange = 'transform'
+        session.animations.push(
+          frameBg.animate(
+            [{ transform: `scaleY(${startScale})` }, { transform: `scaleY(${endScale})` }],
+            { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'both' }
+          )
+        )
+      }
+    }
+
+    for (const [follower, totals] of followers) {
+      if (!follower.isConnected) continue
+      if (Math.abs(totals.start) <= 0.5 && Math.abs(totals.end) <= 0.5) continue
       session.animations.push(
-        frame.animate([{ clipPath: startClip }, { clipPath: endClip }], {
-          duration: FLIP_DURATION_MS,
-          easing: FLIP_EASING,
-          fill: 'both',
-        })
+        follower.animate(
+          [
+            { transform: `translateY(${totals.start}px)` },
+            { transform: `translateY(${totals.end}px)` },
+          ],
+          { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'both' }
+        )
       )
     }
 
@@ -154,11 +180,15 @@ function finalizeFrameBatch(frame: HTMLElement): void {
     cleanupFrameSession(state, session)
     return
   }
-  if (session.animations.length === 0) {
+  const pending: Promise<unknown>[] = [
+    ...session.animations.map((animation) => animation.finished.catch(() => {})),
+    ...session.waits.map((wait) => wait.catch(() => {})),
+  ]
+  if (pending.length === 0) {
     cleanupFrameSession(state, session)
     return
   }
-  Promise.all(session.animations.map((animation) => animation.finished))
+  Promise.all(pending)
     .then(() => {
       cleanupFrameSession(state, session)
     })
@@ -171,6 +201,9 @@ function registerRowTransition(
   frameCollapse: number,
   cleanup: FlipCleanup,
   railChanges: RailChange[],
+  followers: HTMLElement[],
+  delta: number,
+  rowWaits: Promise<unknown>[],
   isExpanding: boolean
 ): boolean {
   if (!frame || !frame.isConnected) return false
@@ -182,6 +215,8 @@ function registerRowTransition(
       collapseTotal: 0,
       cleanups: [],
       rails: new Map(),
+      followers: new Map(),
+      waits: [],
     }
     state.pending = batch
     queueMicrotask(() => {
@@ -193,6 +228,19 @@ function registerRowTransition(
   batch.expandTotal += frameExpand
   batch.collapseTotal += frameCollapse
   batch.cleanups.push(cleanup)
+  batch.waits.push(...rowWaits)
+  for (const follower of followers) {
+    let totals = batch.followers.get(follower)
+    if (!totals) {
+      totals = { start: 0, end: 0 }
+      batch.followers.set(follower, totals)
+    }
+    if (isExpanding) {
+      totals.start -= delta
+    } else {
+      totals.end -= delta
+    }
+  }
   for (const change of railChanges) {
     let totals = batch.rails.get(change.element)
     if (!totals) {
@@ -391,27 +439,12 @@ export function ExpandableEtaRow({
     const viewportPad = 240
     const viewportBottom =
       typeof window !== 'undefined' ? window.innerHeight + viewportPad : Number.POSITIVE_INFINITY
-    const followers = collectFollowingElements(row, root)
-    const followerShift = isExpanding ? -delta : 0
-    const followerEndShift = isExpanding ? 0 : -delta
-    for (const follower of followers) {
+    const followerElements: HTMLElement[] = []
+    for (const follower of collectFollowingElements(row, root)) {
       const rect = follower.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) continue
       if (rect.bottom < -viewportPad || rect.top > viewportBottom) continue
-      animations.push(
-        follower.animate(
-          [
-            { transform: `translateY(${followerShift}px)` },
-            { transform: `translateY(${followerEndShift}px)` },
-          ],
-          {
-            duration: FLIP_DURATION_MS,
-            easing: FLIP_EASING,
-            composite: 'add',
-            fill: 'both',
-          }
-        )
-      )
+      followerElements.push(follower)
     }
 
     let cleaned = false
@@ -435,17 +468,35 @@ export function ExpandableEtaRow({
       if (cleanupRef.current === cleanup) cleanupRef.current = null
     }
     cleanupRef.current = cleanup
+    const rowWaits = animations.map((animation) => animation.finished)
     const frameOwned =
-      (frameDelta > 0.5 || railChanges.length > 0) &&
+      Boolean(frame) &&
       registerRowTransition(
         frame,
         isExpanding ? frameDelta : 0,
         isExpanding ? 0 : frameDelta,
         cleanup,
         railChanges,
+        followerElements,
+        delta,
+        rowWaits,
         isExpanding
       )
     if (frameOwned) return
+
+    const followerShift = isExpanding ? -delta : 0
+    const followerEndShift = isExpanding ? 0 : -delta
+    for (const follower of followerElements) {
+      animations.push(
+        follower.animate(
+          [
+            { transform: `translateY(${followerShift}px)` },
+            { transform: `translateY(${followerEndShift}px)` },
+          ],
+          { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'both' }
+        )
+      )
+    }
 
     const last = animations[animations.length - 1]
     if (last) {

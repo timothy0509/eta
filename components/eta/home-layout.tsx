@@ -54,11 +54,14 @@ export function StopsLayout({
       </div>
 
       <FadeIn className="relative mt-4 lg:mt-0" delay={0.05}>
-        <div
-          data-expand-frame
-          className="bg-surface-container-lowest relative overflow-hidden rounded-3xl border border-[var(--outline-variant)]/15 p-4 shadow-sm sm:p-6"
-        >
-          <span className="bg-primary absolute top-0 right-0 left-0 h-[3px]" aria-hidden />
+        <div data-expand-frame className="relative isolate p-4 sm:p-6">
+          <div
+            data-expand-frame-bg
+            aria-hidden
+            className="bg-surface-container-lowest pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-3xl border border-[var(--outline-variant)]/15 shadow-sm"
+          >
+            <span className="bg-primary absolute top-0 right-0 left-0 h-[3px]" />
+          </div>
           {results}
         </div>
       </FadeIn>

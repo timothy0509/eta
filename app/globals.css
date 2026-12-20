@@ -632,7 +632,9 @@
   }
 
   .ui-chevron {
-    transition: transform var(--ui-dur-fast) var(--ui-ease-out);
+    transition:
+      transform var(--ui-dur-md) var(--ui-ease-out),
+      rotate var(--ui-dur-md) var(--ui-ease-out);
   }
 
   /* Expandable ETA panel: grid-rows height plus fade. The expanded
@@ -654,6 +656,7 @@
   .ui-expand-inner {
     transition:
       transform 260ms var(--ui-ease-out),
+      translate 260ms var(--ui-ease-out),
       opacity 180ms var(--ui-ease-out);
   }
 

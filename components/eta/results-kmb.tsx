@@ -429,7 +429,17 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {showEta && hasEta ? firstEtaNode : null}
+        {hasEta ? (
+          <span
+            aria-hidden={!showEta}
+            className={cn(
+              'transition-opacity duration-200 ease-[var(--ui-ease-out)]',
+              showEta ? 'opacity-100' : 'pointer-events-none opacity-0'
+            )}
+          >
+            {firstEtaNode}
+          </span>
+        ) : null}
         {expandable ? (
           <ChevronDown
             className={cn('text-on-surface-variant ui-chevron h-4 w-4', isExpanded && 'rotate-180')}

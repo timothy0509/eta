@@ -259,7 +259,7 @@ export function ExpandableEtaRow({
         className="absolute inset-0 z-0 cursor-pointer"
       />
 
-      <div ref={contentRef} className="relative z-10 origin-top">
+      <div ref={contentRef} className="pointer-events-none relative z-10 origin-top">
         {color ? (
           <span
             className="pointer-events-none absolute inset-y-2.5 left-0 z-10 w-1 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)] dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"

@@ -87,7 +87,6 @@ export function MapBottomSheet({
   // Drag writes the transform straight to the DOM. Keeping it out of React
   // state avoids a full sheet rerender on every pointermove.
   const dragOffsetRef = React.useRef<number | null>(null)
-  const settleTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
   React.useLayoutEffect(() => {
     const container = containerRef.current
@@ -103,13 +102,6 @@ export function MapBottomSheet({
     observer.observe(container)
     if (clearanceProbeRef.current) observer.observe(clearanceProbeRef.current)
     return () => observer.disconnect()
-  }, [])
-
-  React.useEffect(() => {
-    const timer = settleTimerRef
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
   }, [])
 
   // A parent render mid-drag would reset the style prop; reapply the dragged
@@ -180,7 +172,6 @@ export function MapBottomSheet({
     if (!drag.moved) {
       drag.moved = true
       sheet.style.transition = 'none'
-      if (settleTimerRef.current) clearTimeout(settleTimerRef.current)
     }
     const now = performance.now()
     const elapsed = now - drag.lastTime
@@ -234,7 +225,9 @@ export function MapBottomSheet({
     const targetSnap = SNAP_ORDER[targetIndex]
     const targetHeight = snapHeight(targetSnap, drag.maxHeight, navClearance)
     const targetOffset = Math.max(0, drag.maxHeight - targetHeight)
-    dragOffsetRef.current = targetOffset
+    // The drag is over: stop reapplying a stale drag offset on later renders
+    // so tap-snap changes and resizes during the settle transition win.
+    dragOffsetRef.current = null
     const sheet = sheetRef.current
     if (sheet) {
       // Flush the dragged transform before restoring the transition so the
@@ -243,11 +236,6 @@ export function MapBottomSheet({
       sheet.style.transition = ''
       sheet.style.transform = `translate3d(0, ${targetOffset}px, 0)`
     }
-    if (settleTimerRef.current) clearTimeout(settleTimerRef.current)
-    settleTimerRef.current = setTimeout(() => {
-      settleTimerRef.current = null
-      dragOffsetRef.current = null
-    }, 340)
     if (targetSnap !== snap) onSnapChange(targetSnap)
   }
 

@@ -329,8 +329,8 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
   const stopScheduled = useHeadwaySchedule(baseKey, undefined, stopChips.stopId)
   const effectiveScheduled = headwayIndex ? stopScheduled : scheduled
 
-  const [expanded, toggleExpanded] = useExpandedRow(variantKey)
-  const expandable = hasEta && items.length >= 1
+  const [expanded, toggleExpanded, hasExpandedController] = useExpandedRow(variantKey)
+  const expandable = hasEta && items.length >= 1 && hasExpandedController
   const isExpanded = expandable && expanded
   const onToggle = expandable ? toggleExpanded : undefined
 

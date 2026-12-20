@@ -40,7 +40,7 @@ function noopSubscribe(): () => void {
   return () => {}
 }
 
-export function useExpandedRow(key: string): [boolean, () => void] {
+export function useExpandedRow(key: string): [boolean, () => void, boolean] {
   const controller = React.useContext(ExpandedRowContext)
   const expanded = React.useSyncExternalStore(
     controller ? controller.subscribe : noopSubscribe,
@@ -50,5 +50,5 @@ export function useExpandedRow(key: string): [boolean, () => void] {
   const toggle = React.useCallback(() => {
     controller?.toggle(key)
   }, [controller, key])
-  return [expanded, toggle]
+  return [expanded, toggle, controller !== null]
 }

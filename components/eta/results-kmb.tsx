@@ -390,56 +390,65 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
       </div>
     ) : null
 
-  const routeHeader = ({ showEta, showSubtitle }: { showEta: boolean; showSubtitle: boolean }) => (
-    <div className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span
-          className="inline-flex shrink-0 transition-transform duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none"
-          style={{ transform: showSubtitle ? undefined : 'translateY(-2px)' }}
-        >
-          <RouteBadge route={route} company={co} size="lg" />
-        </span>
-        <div className="min-w-0 flex-1 overflow-hidden">
-          <span className="sr-only">
-            {isJoint && first?.co
-              ? `${operatorName}, ${formatOperatorLabel(first.co, lang)} ${formatEtaOrdinals(1, lang)}`
-              : operatorName}
-          </span>
-          <div
-            className="transition-transform duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none"
-            style={{ transform: showSubtitle ? undefined : 'translateY(7px)' }}
+  const routeHeader = ({ showEta, showSubtitle }: { showEta: boolean; showSubtitle: boolean }) => {
+    const hasSubtitle = Boolean(fareCodeNode)
+    // Without a fare/code line the header is a single row, so expanding must
+    // leave the title in place instead of shifting it into the empty slot.
+    const shifted = hasSubtitle && !showSubtitle
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span
+            className="inline-flex shrink-0 transition-transform duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none"
+            style={{ transform: shifted ? 'translateY(-2px)' : undefined }}
           >
-            <Marquee
-              title={typeof label === 'string' ? label : undefined}
-              className="text-on-surface m3-body-md min-w-0 flex-1 font-medium"
-            >
-              {label || t('common.route')}
-            </Marquee>
-          </div>
-          {fareCodeNode ? (
+            <RouteBadge route={route} company={co} size="lg" />
+          </span>
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <span className="sr-only">
+              {isJoint && first?.co
+                ? `${operatorName}, ${formatOperatorLabel(first.co, lang)} ${formatEtaOrdinals(1, lang)}`
+                : operatorName}
+            </span>
             <div
-              className={cn(
-                'pt-0.5 transition-[opacity,transform] duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none',
-                showSubtitle ? 'opacity-100' : 'pointer-events-none opacity-0'
-              )}
-              style={{ transform: showSubtitle ? undefined : 'translateY(6px)' }}
-              aria-hidden={!showSubtitle}
+              className="transition-transform duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none"
+              style={{ transform: shifted ? 'translateY(7px)' : undefined }}
             >
-              {fareCodeNode}
+              <Marquee
+                title={typeof label === 'string' ? label : undefined}
+                className="text-on-surface m3-body-md min-w-0 flex-1 font-medium"
+              >
+                {label || t('common.route')}
+              </Marquee>
             </div>
+            {fareCodeNode ? (
+              <div
+                className={cn(
+                  'pt-0.5 transition-[opacity,transform] duration-[260ms] ease-[var(--ui-ease-out)] motion-reduce:transition-none',
+                  showSubtitle ? 'opacity-100' : 'pointer-events-none opacity-0'
+                )}
+                style={{ transform: showSubtitle ? undefined : 'translateY(6px)' }}
+                aria-hidden={!showSubtitle}
+              >
+                {fareCodeNode}
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          {showEta && hasEta ? firstEtaNode : null}
+          {expandable ? (
+            <ChevronDown
+              className={cn(
+                'text-on-surface-variant ui-chevron h-4 w-4',
+                isExpanded && 'rotate-180'
+              )}
+            />
           ) : null}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {showEta && hasEta ? firstEtaNode : null}
-        {expandable ? (
-          <ChevronDown
-            className={cn('text-on-surface-variant ui-chevron h-4 w-4', isExpanded && 'rotate-180')}
-          />
-        ) : null}
-      </div>
-    </div>
-  )
+    )
+  }
 
   // Show every real departure, but keep placeholder rows (empty ETA with a
   // service-period remark) out of the grid.

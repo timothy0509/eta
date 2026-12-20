@@ -828,7 +828,7 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
     : 0
 
   return (
-    <section className="card-m3 p-4 sm:p-5 lg:p-6">
+    <section data-expand-frame className="card-m3 p-4 sm:p-5 lg:p-6">
       <div className="flex flex-row items-center justify-between gap-3 border-b border-[var(--outline-variant)]/10 pb-4">
         <h2 className="m3-title-md text-on-surface">{t('favorites.saved')}</h2>
         <div className="bg-surface-container-high inline-flex items-center rounded-full p-1">

@@ -409,21 +409,12 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
           {fareCodeNode ? (
             <div
               className={cn(
-                'ui-expand-panel grid motion-reduce:transition-none',
-                showSubtitle ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
+                'pt-0.5 transition-opacity duration-200 ease-[var(--ui-ease-out)]',
+                showSubtitle ? 'opacity-100' : 'pointer-events-none opacity-0'
               )}
               aria-hidden={!showSubtitle}
             >
-              <div className="min-h-0 overflow-hidden">
-                <div
-                  className={cn(
-                    'ui-expand-inner pt-0.5',
-                    showSubtitle ? 'translate-y-0' : '-translate-y-0.5'
-                  )}
-                >
-                  {fareCodeNode}
-                </div>
-              </div>
+              {fareCodeNode}
             </div>
           ) : null}
         </div>
@@ -659,6 +650,7 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
       className={staggerClass}
       panel={etaPanel}
       toggleLabel={`${route} ${label ?? ''} ${operatorName}`.trim()}
+      animateFlip
     >
       {routeHeader({ showEta: !isExpanded, showSubtitle: !isExpanded })}
     </ExpandableEtaRow>
@@ -942,7 +934,7 @@ export const KmbResults = React.memo(function KmbResults({
         onRefresh={onRefresh}
       />
 
-      <div key={listSignature} className="space-y-2">
+      <div key={listSignature} className="space-y-2" data-expand-root>
         <ExpandedRowProvider>
           {error ? (
             <p className="text-error m3-body-md" aria-live="polite">

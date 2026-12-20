@@ -645,6 +645,10 @@
     transition: grid-template-rows 260ms var(--ui-ease-out);
   }
 
+  .ui-expand-panel.ui-expand-flip {
+    transition: none;
+  }
+
   .ui-expand-panel[aria-hidden='true'] .ui-expand-inner {
     opacity: 0;
   }

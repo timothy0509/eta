@@ -1799,8 +1799,8 @@ export function KmbRoutesView({
     if (!match) return null
     const stop = stopsById.get(match.stopId)
     if (!stop) return null
-    return { lat: stop.lat, lng: stop.lng, ...(isDesktop ? { zoom: 15 } : {}) }
-  }, [mapExpandedStop, variantStops, stopsById, currentVariant, isDesktop])
+    return { lat: stop.lat, lng: stop.lng, zoom: 15 }
+  }, [mapExpandedStop, variantStops, stopsById, currentVariant])
 
   const scrollStopCardIntoView = React.useCallback((cardKey: string) => {
     if (typeof document === 'undefined') return

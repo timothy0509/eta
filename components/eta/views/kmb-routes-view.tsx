@@ -417,6 +417,7 @@ function RailPill({
 }) {
   return (
     <div
+      data-expand-rail
       aria-hidden={!label}
       aria-label={label ?? undefined}
       title={label ?? undefined}
@@ -833,7 +834,7 @@ function KmbRouteStopList({
   }
 
   return (
-    <div key={listKey} className="space-y-2 sm:space-y-3">
+    <div key={listKey} data-expand-frame className="space-y-2 sm:space-y-3">
       {fareViewMode === 'byStop' && fareTable && fareStopIndices ? (
         <label className="bg-surface-container flex min-h-[44px] min-w-[12rem] flex-1 items-center gap-2 rounded-full px-3 py-1.5">
           <span className="text-on-surface-variant m3-label-md shrink-0">{t('kmb.fareFrom')}</span>

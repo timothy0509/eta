@@ -392,11 +392,11 @@
 @keyframes ui-fade-up {
   0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.99);
+    transform: translateY(8px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -439,11 +439,11 @@
 @keyframes ui-pane-in {
   0% {
     opacity: 0;
-    transform: translateY(10px) scale(0.995);
+    transform: translateY(10px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -482,11 +482,12 @@
 }
 
 @keyframes ui-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
+  0%,
   100% {
-    background-position: -200% 0;
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
   }
 }
 
@@ -503,15 +504,15 @@
 
 @layer utilities {
   .ui-animate-in {
-    animation: ui-fade-up var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-fade-up var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-animate-in-fast {
-    animation: ui-fade-up var(--ui-dur-fast) var(--ui-ease-out) both;
+    animation: ui-fade-up var(--ui-dur-fast) var(--ui-ease-out) backwards;
   }
 
   .ui-animate-fade {
-    animation: ui-fade var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-fade var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-stagger-1 {
@@ -537,7 +538,7 @@
   /* Container stagger: first children fade up in sequence, rest appear at
      once so long lists stay cheap. Replaces framer-motion stagger. */
   .ui-stagger > * {
-    animation: ui-fade-up var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-fade-up var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-stagger > *:nth-child(2) {
@@ -561,14 +562,13 @@
   }
 
   .ui-stagger > *:nth-child(n + 7) {
-    animation: ui-fade var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-fade var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-lift {
     transition-property: transform;
     transition-duration: var(--ui-dur-fast);
     transition-timing-function: var(--ui-ease-out);
-    will-change: transform;
   }
 
   .ui-lift:hover {
@@ -583,7 +583,6 @@
     transition-property: transform;
     transition-duration: var(--ui-dur-fast);
     transition-timing-function: var(--ui-ease-out);
-    will-change: transform;
   }
 
   .ui-press:active {
@@ -591,74 +590,78 @@
   }
 
   .ui-pop {
-    animation: ui-soft-pop var(--ui-dur-fast) var(--ui-ease-out) both;
+    animation: ui-soft-pop var(--ui-dur-fast) var(--ui-ease-out) backwards;
   }
 
   .ui-pane-enter {
-    animation: ui-pane-in var(--ui-dur-md) var(--ui-ease-out) both;
+    animation: ui-pane-in var(--ui-dur-md) var(--ui-ease-out) backwards;
   }
 
   .ui-empty-in {
-    animation: ui-fade-up var(--ui-dur-slow) var(--ui-ease-out) both;
+    animation: ui-fade-up var(--ui-dur-slow) var(--ui-ease-out) backwards;
   }
 
   .ui-eta-tick {
-    animation: ui-eta-rise var(--ui-dur-fast) var(--ui-ease-out) both;
+    animation: ui-eta-rise var(--ui-dur-fast) var(--ui-ease-out) backwards;
     display: inline-block;
   }
 
   .ui-fav-pop {
-    animation: ui-fav-pop 320ms var(--ui-ease-spring) both;
+    animation: ui-fav-pop 320ms var(--ui-ease-spring) backwards;
   }
 
   .ui-chip-row-in {
-    animation: ui-chip-in var(--ui-dur-fast) var(--ui-ease-spring-soft) both;
+    animation: ui-chip-in var(--ui-dur-fast) var(--ui-ease-spring-soft) backwards;
     transform-origin: top center;
   }
 
   .ui-popover-in {
-    animation: ui-popover-in var(--ui-dur-fast) var(--ui-ease-out) both;
+    animation: ui-popover-in var(--ui-dur-fast) var(--ui-ease-out) backwards;
     transform-origin: top center;
   }
 
+  /* Opacity-only pulse on the compositor: no gradient repaint or sweep layer. */
   .ui-shimmer {
     background-color: var(--surface-container-high);
-    background: linear-gradient(
-      100deg,
-      color-mix(in srgb, var(--surface-container-high) 65%, transparent) 40%,
-      color-mix(in srgb, var(--surface-container-highest) 90%, transparent) 50%,
-      color-mix(in srgb, var(--surface-container-high) 65%, transparent) 60%
-    );
-    background-size: 200% 100%;
-    animation: ui-shimmer 1.4s linear infinite;
+    animation: ui-shimmer 1.6s ease-in-out infinite;
   }
 
   .ui-indicator-slide {
-    transition:
-      transform var(--ui-dur-md) var(--ui-ease-spring),
-      width var(--ui-dur-md) var(--ui-ease-spring),
-      height var(--ui-dur-md) var(--ui-ease-spring);
-    will-change: transform, width, height;
+    transition: transform var(--ui-dur-md) var(--ui-ease-spring);
+    will-change: transform;
   }
 
   .ui-chevron {
-    transition: transform var(--ui-dur-fast) var(--ui-ease-out);
+    transition:
+      transform var(--ui-dur-md) var(--ui-ease-out),
+      rotate var(--ui-dur-md) var(--ui-ease-out);
   }
 
   /* Expandable ETA panel: grid-rows height plus fade. The expanded
      class flips at toggle time so the transition runs in both
      directions while the grid rows animate. */
   .ui-expand-panel {
-    transition:
-      grid-template-rows 320ms var(--ui-ease-spring-soft),
-      opacity 220ms var(--ui-ease-out);
+    contain: layout paint;
+    transition: grid-template-rows 260ms var(--ui-ease-out);
+  }
+
+  .ui-expand-panel.ui-expand-flip {
+    transition: none;
+  }
+
+  .ui-expand-panel[aria-hidden='true'] .ui-expand-inner {
+    opacity: 0;
+  }
+
+  .ui-expand-panel[aria-hidden='false'] .ui-expand-inner {
+    opacity: 1;
   }
 
   .ui-expand-inner {
     transition:
-      transform 280ms var(--ui-ease-spring-soft),
-      opacity 200ms var(--ui-ease-out);
-    will-change: transform, opacity;
+      transform 260ms var(--ui-ease-out),
+      translate 260ms var(--ui-ease-out),
+      opacity 180ms var(--ui-ease-out);
   }
 
   .ui-spin {

@@ -87,7 +87,6 @@ import { staleJointOperators } from '@/lib/eta/joint-routes'
 import { pickLang } from '@/lib/eta/pick-lang'
 import { getReadableForeground } from '@/lib/ui/color'
 import {
-  buildRouteSearchIndex,
   compareRouteVariants,
   countRoutesByStopName,
   loadRouteFuseIndex,
@@ -97,9 +96,14 @@ import {
   type RouteFuseInstance,
 } from '@/lib/eta/route-search'
 import { getRouteDisplayGeometry } from '@/lib/eta/routing'
-import { mapKmbRouteListEntry } from '@/lib/eta/route-list'
+import {
+  getRouteSearchIndexCached,
+  getRouteStopsByIdCached,
+  mapRouteListCached,
+} from '@/lib/eta/route-search-cache'
 import { usePaneStore } from '@/lib/eta/pane-store'
 import { useInfiniteScroll } from '@/lib/eta/use-infinite-scroll'
+import { useTickingNow } from '@/lib/eta/use-ticking-now'
 import { useMediaQuery } from '@/lib/hooks/use-media-query'
 import { isKmbStop } from '@/lib/eta/types'
 import type { KmbStopSearchItem, UiLanguage } from '@/lib/eta/types'
@@ -114,6 +118,26 @@ const TransitMap = dynamic(
     loading: () => <div className="bg-surface-container ui-shimmer h-full w-full" />,
   }
 )
+
+// Desktop overlay panel geometry. These constants drive both the panel's
+// inline position and the map padding so the two stay in sync.
+const DESKTOP_PANEL_LEFT_PX = 16
+const DESKTOP_PANEL_WIDTH_PX = 400
+const DESKTOP_PANEL_STYLE = {
+  left: DESKTOP_PANEL_LEFT_PX,
+  width: DESKTOP_PANEL_WIDTH_PX,
+} satisfies React.CSSProperties
+const DESKTOP_MAP_EDGE_PADDING_PX = 48
+// The 48px edge margin is applied on both sides. MapLibre positions the
+// apparent center halfway between the padding edges, so making the left
+// padding 416 + 48 against a 48px right padding puts the center at the
+// midpoint of the map area right of the panel.
+const DESKTOP_MAP_FIT_PADDING = {
+  top: DESKTOP_MAP_EDGE_PADDING_PX,
+  right: DESKTOP_MAP_EDGE_PADDING_PX,
+  bottom: DESKTOP_MAP_EDGE_PADDING_PX,
+  left: DESKTOP_PANEL_LEFT_PX + DESKTOP_PANEL_WIDTH_PX + DESKTOP_MAP_EDGE_PADDING_PX,
+}
 
 type RouteVariant = {
   key: string
@@ -421,6 +445,7 @@ function RailPill({
 }) {
   return (
     <div
+      data-expand-rail
       aria-hidden={!label}
       aria-label={label ?? undefined}
       title={label ?? undefined}
@@ -493,10 +518,12 @@ function useVariantFareTable(
       })
     : null
   const fareIndex = useFareIndex()
-  const defaultHolidayMode = React.useMemo(
-    () => (fareIndex ? isHolidayFareDay(new Date(), fareIndex.holidays ?? []) : false),
-    [fareIndex]
-  )
+  const tick = useTickingNow(60_000)
+  const nowMinute = Math.floor(tick / 60_000)
+  const defaultHolidayMode = React.useMemo(() => {
+    if (!fareIndex) return false
+    return isHolidayFareDay(new Date(nowMinute * 60_000), fareIndex.holidays ?? [])
+  }, [fareIndex, nowMinute])
   const resolvedFareTable = React.useMemo(
     () => resolveFareVariantForStop(fareIndex, listVariantKey, variantStops[0]?.stopId),
     [fareIndex, listVariantKey, variantStops]
@@ -606,7 +633,7 @@ function KmbRouteStopList({
     }
     // listKey already remounts this list on variant change, and the key
     // string is cheaper to depend on than the whole variant object.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [listKey, holidayFareMode])
 
   const { t } = useTranslations(lang)
@@ -858,7 +885,7 @@ function KmbRouteStopList({
   }
 
   return (
-    <div key={listKey} className="space-y-2 sm:space-y-3">
+    <div key={listKey} data-expand-frame className="space-y-2 sm:space-y-3">
       {fareViewMode === 'byStop' && fareTable && fareStopIndices ? (
         <label className="bg-surface-container flex min-h-[44px] min-w-[12rem] flex-1 items-center gap-2 rounded-full px-3 py-1.5">
           <span className="text-on-surface-variant m3-label-md shrink-0">{t('kmb.fareFrom')}</span>
@@ -946,6 +973,81 @@ function KmbRouteStopList({
   )
 }
 
+// View switches remount this component while the pane-store arrays stay
+// stable. Cache route selection rows and stop-name usage counts per array
+// identity; the shared search-index cache lives in route-search-cache.
+const naturalRouteCollator = new Intl.Collator(undefined, { numeric: true })
+
+const routeSelectionsCache = new WeakMap<object, Map<string, RouteSelection[]>>()
+
+function getRouteSelectionsCached(
+  routes: KmbRouteInfoLite[],
+  preferred: string | null | undefined
+): RouteSelection[] {
+  let byPreference = routeSelectionsCache.get(routes)
+  if (!byPreference) {
+    byPreference = new Map()
+    routeSelectionsCache.set(routes, byPreference)
+  }
+  const key = String(preferred ?? '')
+  const cached = byPreference.get(key)
+  if (cached) return cached
+  const map = new Map<string, RouteSelection>()
+  for (const r of routes) {
+    const operators = routeOperators(r)
+    const co = pickPrimaryOperator(operators, preferred)
+    const orderedOperators = [co, ...operators.filter((op) => op !== co)]
+    const region = String(r.region ?? '').trim()
+    const selectionKey = routeSelectionKey({
+      co,
+      route: r.route,
+      region,
+      operators,
+      routeGroupKey: r.routeGroupKey,
+      jointVariantKey: r.jointVariantKey,
+    })
+    if (!map.has(selectionKey)) {
+      map.set(selectionKey, {
+        co,
+        route: r.route,
+        region,
+        operators: orderedOperators,
+        routeGroupKey: String(r.routeGroupKey ?? '').trim(),
+      })
+    }
+  }
+  const out = Array.from(map.values()).sort(
+    (a, b) =>
+      naturalRouteCollator.compare(a.route, b.route) ||
+      naturalRouteCollator.compare(a.region, b.region)
+  )
+  byPreference.set(key, out)
+  return out
+}
+
+const usageByStopNameCache = new WeakMap<
+  KmbRouteStopLite[],
+  {
+    stopsById: Map<string, KmbStopSearchItem>
+    lang: UiLanguage
+    usage: Map<string, number>
+  }
+>()
+
+function getUsageByStopNameCached(
+  routeStops: KmbRouteStopLite[],
+  stopsById: Map<string, KmbStopSearchItem>,
+  lang: UiLanguage
+) {
+  const cached = usageByStopNameCache.get(routeStops)
+  if (cached && cached.stopsById === stopsById && cached.lang === lang) {
+    return cached.usage
+  }
+  const usage = countRoutesByStopName(routeStops, stopsById, lang)
+  usageByStopNameCache.set(routeStops, { stopsById, lang, usage })
+  return usage
+}
+
 function useKmbRouteList() {
   const [routes, setRoutes] = React.useState<KmbRouteInfoLite[]>([])
   const [loading, setLoading] = React.useState(true)
@@ -957,7 +1059,7 @@ function useKmbRouteList() {
     fetchKmbRoutes()
       .then((data) => {
         if (cancelled) return
-        setRoutes(data.map(mapKmbRouteListEntry))
+        setRoutes(mapRouteListCached(data))
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load routes')
@@ -1100,7 +1202,7 @@ export function KmbRoutesView({
     retry()
   }, [retry])
   const allStops = useKmbStops()
-  const stopsById = React.useMemo(() => new Map(allStops.map((s) => [s.stopId, s])), [allStops])
+  const stopsById = React.useMemo(() => getRouteStopsByIdCached(allStops), [allStops])
 
   const [query, setQuery] = React.useState('')
   const [debouncedQuery, setDebouncedQuery] = React.useState('')
@@ -1121,44 +1223,21 @@ export function KmbRoutesView({
     variantKey: string
     cardKey: string
   } | null>(null)
+  // Map camera and selected-marker updates wait for the card transition to
+  // finish. Updating the map on the same frame as the row expansion makes
+  // the map repaint compete with the card for every frame.
+  const [mapExpandedStop, setMapExpandedStop] = React.useState<{
+    variantKey: string
+    cardKey: string
+  } | null>(null)
 
   const addFavorite = useAppStore((s) => s.addFavorite)
   const jointRouteInfoOperator = useAppStore((s) => s.jointRouteInfoOperator)
 
-  const routeEntries = React.useMemo(() => {
-    const map = new Map<string, RouteSelection>()
-    // One entry per region so same-number minibus routes in different
-    // regions never merge, even before the search index builds. Joint
-    // routes share one key across operators.
-    for (const r of routes) {
-      const operators = routeOperators(r)
-      const co = pickPrimaryOperator(operators, jointRouteInfoOperator)
-      const orderedOperators = [co, ...operators.filter((op) => op !== co)]
-      const region = String(r.region ?? '').trim()
-      const key = routeSelectionKey({
-        co,
-        route: r.route,
-        region,
-        operators,
-        routeGroupKey: r.routeGroupKey,
-        jointVariantKey: r.jointVariantKey,
-      })
-      if (!map.has(key)) {
-        map.set(key, {
-          co,
-          route: r.route,
-          region,
-          operators: orderedOperators,
-          routeGroupKey: String(r.routeGroupKey ?? '').trim(),
-        })
-      }
-    }
-    return Array.from(map.values()).sort(
-      (a, b) =>
-        a.route.localeCompare(b.route, undefined, { numeric: true }) ||
-        a.region.localeCompare(b.region)
-    )
-  }, [routes, jointRouteInfoOperator])
+  const routeEntries = React.useMemo(
+    () => getRouteSelectionsCached(routes, jointRouteInfoOperator),
+    [routes, jointRouteInfoOperator]
+  )
 
   const initialKey = React.useMemo(
     () =>
@@ -1280,10 +1359,7 @@ export function KmbRoutesView({
   }, [setRouteStopsAll])
 
   const searchIndex = React.useMemo(
-    () =>
-      buildRouteSearchIndex(routes, routeStopsAll, stopsById, {
-        preferredJointOperator: jointRouteInfoOperator,
-      }),
+    () => getRouteSearchIndexCached(routes, routeStopsAll, stopsById, jointRouteInfoOperator),
     [routes, routeStopsAll, stopsById, jointRouteInfoOperator]
   )
 
@@ -1310,7 +1386,7 @@ export function KmbRoutesView({
     () =>
       selectedRouteKey
         ? new Map<string, number>()
-        : countRoutesByStopName(routeStopsAll, stopsById, lang),
+        : getUsageByStopNameCached(routeStopsAll, stopsById, lang),
     [routeStopsAll, stopsById, lang, selectedRouteKey]
   )
 
@@ -1552,8 +1628,8 @@ export function KmbRoutesView({
         (rs) =>
           rs.route === variantSnapshot.route &&
           normalizeOperator(rs.co) === co &&
-          rs.bound === variantSnapshot.bound &&
-          rs.serviceType === variantSnapshot.serviceType &&
+          String(rs.bound) === String(variantSnapshot.bound) &&
+          String(rs.serviceType) === String(variantSnapshot.serviceType) &&
           (currentGtfsId ? String(rs.gtfsId ?? '').trim() === currentGtfsId : true)
       )
       // Joint detail keeps the primary stop order, then appends partner-only
@@ -1717,9 +1793,32 @@ export function KmbRoutesView({
     return { lat: 22.3193, lng: 114.1694 }
   }, [routePath])
 
+  const mapHidden = !isDesktop && sheetSnap === 'full'
+  React.useEffect(() => {
+    // The sheet covers the map completely at full snap, so syncing markers
+    // and recentering the hidden WebGL canvas only wastes frames.
+    if (mapHidden) return
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const apply = () =>
+      setMapExpandedStop((prev) =>
+        prev === expandedStop || (prev === null && expandedStop === null) ? prev : expandedStop
+      )
+    if (reduceMotion) {
+      apply()
+      return
+    }
+    const id = window.setTimeout(apply, 280)
+    return () => window.clearTimeout(id)
+  }, [expandedStop, mapHidden])
+
   const mapMarkers = React.useMemo(() => {
     const activeCardKey =
-      expandedStop && expandedStop.variantKey === currentVariant?.key ? expandedStop.cardKey : null
+      mapExpandedStop && mapExpandedStop.variantKey === currentVariant?.key
+        ? mapExpandedStop.cardKey
+        : null
     return variantStops
       .map((rs) => {
         const stop = stopsById.get(rs.stopId)
@@ -1746,7 +1845,7 @@ export function KmbRoutesView({
       title?: string
       selected?: boolean
     }>
-  }, [variantStops, stopsById, lang, currentVariant, expandedStop])
+  }, [variantStops, stopsById, lang, currentVariant, mapExpandedStop])
 
   const mapPolylines = React.useMemo(() => {
     if (!currentVariant) return []
@@ -1754,13 +1853,13 @@ export function KmbRoutesView({
   }, [currentVariant, displayPath])
 
   const focusPoint = React.useMemo(() => {
-    if (!expandedStop || expandedStop.variantKey !== currentVariant?.key) return null
-    const match = variantStops.find((rs) => `${rs.stopId}:${rs.seq}` === expandedStop.cardKey)
+    if (!mapExpandedStop || mapExpandedStop.variantKey !== currentVariant?.key) return null
+    const match = variantStops.find((rs) => `${rs.stopId}:${rs.seq}` === mapExpandedStop.cardKey)
     if (!match) return null
     const stop = stopsById.get(match.stopId)
     if (!stop) return null
     return { lat: stop.lat, lng: stop.lng, zoom: 15 }
-  }, [expandedStop, variantStops, stopsById, currentVariant])
+  }, [mapExpandedStop, variantStops, stopsById, currentVariant])
 
   const scrollStopCardIntoView = React.useCallback((cardKey: string) => {
     if (typeof document === 'undefined') return
@@ -1927,24 +2026,25 @@ export function KmbRoutesView({
                     </div>
                     <div className="space-y-2 sm:space-y-3">
                       {visibleHits.map((hit, idx) => (
-                        <RouteResultCard
-                          key={hit.entry.key}
-                          entry={hit.entry}
-                          stopsById={stopsById}
-                          lang={lang}
-                          index={idx}
-                          matchReason={hit.matchReason}
-                          usageByStopName={usageByStopName}
-                          onSelect={() =>
-                            setSelectedRouteKey({
-                              co: hit.entry.co,
-                              route: hit.entry.route,
-                              region: hit.entry.region,
-                              operators: hit.entry.operators,
-                              routeGroupKey: hit.entry.routeGroupKey,
-                            })
-                          }
-                        />
+                        <div key={hit.entry.key} className="ui-cv-row">
+                          <RouteResultCard
+                            entry={hit.entry}
+                            stopsById={stopsById}
+                            lang={lang}
+                            index={idx}
+                            matchReason={hit.matchReason}
+                            usageByStopName={usageByStopName}
+                            onSelect={() =>
+                              setSelectedRouteKey({
+                                co: hit.entry.co,
+                                route: hit.entry.route,
+                                region: hit.entry.region,
+                                operators: hit.entry.operators,
+                                routeGroupKey: hit.entry.routeGroupKey,
+                              })
+                            }
+                          />
+                        </div>
                       ))}
                     </div>
                     {hasMore && (
@@ -2095,7 +2195,7 @@ export function KmbRoutesView({
                   </span>
                 )}
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(5.5rem+env(safe-area-inset-bottom,0px)+var(--sheet-hidden,0px))]">
                 {variantStops.length === 0 ? (
                   <ResultsSkeleton />
                 ) : (
@@ -2137,6 +2237,7 @@ export function KmbRoutesView({
           polylines={isRouteSelected ? mapPolylines : []}
           zoom={isRouteSelected ? 13 : 11}
           fitKey={currentVariant?.key ?? null}
+          fitPadding={DESKTOP_MAP_FIT_PADDING}
           focusPoint={focusPoint}
           onMarkerClick={handleMapStopClick}
           ariaLabel={t('common.mapInteractive')}
@@ -2144,7 +2245,11 @@ export function KmbRoutesView({
         />
       </div>
 
-      <div className="absolute top-4 bottom-4 left-4 z-10 w-[400px] max-w-[calc(100%-2rem)]">
+      <div
+        data-testid="kmb-desktop-panel"
+        className="absolute top-4 bottom-4 z-10 max-w-[calc(100%-2rem)]"
+        style={DESKTOP_PANEL_STYLE}
+      >
         <div className="card-m3 flex h-full flex-col overflow-hidden shadow-xl">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
             {!isRouteSelected ? (
@@ -2227,24 +2332,25 @@ export function KmbRoutesView({
                         </div>
                         <div className="space-y-3">
                           {visibleHits.map((hit, idx) => (
-                            <RouteResultCard
-                              key={hit.entry.key}
-                              entry={hit.entry}
-                              stopsById={stopsById}
-                              lang={lang}
-                              index={idx}
-                              matchReason={hit.matchReason}
-                              usageByStopName={usageByStopName}
-                              onSelect={() =>
-                                setSelectedRouteKey({
-                                  co: hit.entry.co,
-                                  route: hit.entry.route,
-                                  region: hit.entry.region,
-                                  operators: hit.entry.operators,
-                                  routeGroupKey: hit.entry.routeGroupKey,
-                                })
-                              }
-                            />
+                            <div key={hit.entry.key} className="ui-cv-row">
+                              <RouteResultCard
+                                entry={hit.entry}
+                                stopsById={stopsById}
+                                lang={lang}
+                                index={idx}
+                                matchReason={hit.matchReason}
+                                usageByStopName={usageByStopName}
+                                onSelect={() =>
+                                  setSelectedRouteKey({
+                                    co: hit.entry.co,
+                                    route: hit.entry.route,
+                                    region: hit.entry.region,
+                                    operators: hit.entry.operators,
+                                    routeGroupKey: hit.entry.routeGroupKey,
+                                  })
+                                }
+                              />
+                            </div>
                           ))}
                         </div>
                         {hasMore && (

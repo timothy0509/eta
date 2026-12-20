@@ -16,6 +16,7 @@ import { parseKmbStopNameCached } from '@/lib/eta/kmb-stop-name'
 import { pickLang } from '@/lib/eta/pick-lang'
 import { isKmbStop } from '@/lib/eta/types'
 import type { UiLanguage } from '@/lib/eta/types'
+import { useTickingNow } from '@/lib/eta/use-ticking-now'
 
 type FareRow = {
   stopName: string
@@ -52,10 +53,12 @@ export function StopFareTable({
   const fareIndex = useFareIndex()
   const { t, tWithParams } = useTranslations(lang)
   const variant = React.useMemo(() => parseVariantKey(variantKey), [variantKey])
-  const isHoliday = React.useMemo(
-    () => (fareIndex ? isHolidayFareDay(new Date(), fareIndex.holidays ?? []) : false),
-    [fareIndex]
-  )
+  const tick = useTickingNow(60_000)
+  const nowMinute = Math.floor(tick / 60_000)
+  const isHoliday = React.useMemo(() => {
+    if (!fareIndex) return false
+    return isHolidayFareDay(new Date(nowMinute * 60_000), fareIndex.holidays ?? [])
+  }, [fareIndex, nowMinute])
   const resolvedFare = React.useMemo(
     () => resolveFareVariantForStop(fareIndex, variantKey, stopId),
     [fareIndex, variantKey, stopId]

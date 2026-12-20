@@ -1,11 +1,12 @@
 import { fetchEtas } from 'hk-bus-eta'
 import type { Company, Eta, EtaDb, RouteListEntry } from 'hk-bus-eta'
 
-import { idbGet, idbSet } from '@/lib/eta/cache/idb'
+import { idbDelete, idbGet, idbSet } from '@/lib/eta/cache/idb'
 import {
   ETA_DB_CACHE_KEY,
   ETA_DB_INDEX_KEY,
   ETA_DB_MD5_KEY,
+  LEGACY_ETA_DB_INDEX_KEY,
   LRT_ROUTES_CACHE_KEY,
   lrtRouteEtaKey,
 } from '@/lib/eta/cache/keys'
@@ -17,7 +18,6 @@ import {
 } from '@/lib/eta/direct/eta-db-list'
 import {
   buildEtaDbIndexes,
-  computeRouteRegions,
   findRouteEntryByFamily,
   lookupRegion,
   normalizeBound,
@@ -26,7 +26,7 @@ import {
   pickPrimaryOperator,
   routeVariantKey,
   serializeEtaDbIndexes,
-  deserializeEtaDbIndexes,
+  deserializeEtaDbIndexesAsync,
   type EtaDbIndexes,
   type KmbRouteInfoLite,
   type KmbRouteStopLite,
@@ -85,7 +85,7 @@ const etaDbMd5Cache = new MicroCache<string>({
   maxSize: 2,
 })
 
-let cachedIndexes: { md5: string; value: EtaDbIndexes } | null = null
+let cachedIndexes: { md5?: string; value: EtaDbIndexes } | null = null
 let inFlightIndexes: Promise<EtaDbIndexes> | null = null
 
 const BUS_COMPANIES: AppCompany[] = [
@@ -240,41 +240,43 @@ export async function getEtaDbMd5Cached(): Promise<string> {
 }
 
 export async function getEtaDbIndexes(): Promise<EtaDbIndexes> {
-  const [db, md5, jointRoutes] = await Promise.all([
-    getEtaDbCached(),
-    getEtaDbMd5Cached(),
-    loadJointRoutes(),
-  ])
-
-  if (cachedIndexes && cachedIndexes.md5 === md5) {
-    return cachedIndexes.value
-  }
-
-  if (inFlightIndexes) {
-    return await inFlightIndexes
-  }
+  if (cachedIndexes) return cachedIndexes.value
+  if (inFlightIndexes) return await inFlightIndexes
 
   inFlightIndexes = (async () => {
     try {
-      // Try loading pre-built indexes from IDB
-      const stored = await idbGet<SerializedEtaDbIndexes>(ETA_DB_INDEX_KEY)
-      if (stored?.value && isFresh(stored)) {
-        const indexes = deserializeEtaDbIndexes(stored.value)
-        cachedIndexes = { md5, value: indexes }
-        return indexes
+      // Warm launches serve the compact persisted index and skip loading the
+      // raw multi-MB ETA DB snapshot + rebuilding every derived map.
+      let stored: { value: SerializedEtaDbIndexes; createdAt: number; expiresAt: number } | null =
+        null
+      try {
+        stored = await idbGet<SerializedEtaDbIndexes>(ETA_DB_INDEX_KEY)
+      } catch {
+        stored = null
+      }
+      if (stored?.value && isFresh(stored) && stored.value.version === 2) {
+        try {
+          const value = await deserializeEtaDbIndexesAsync(stored.value)
+          cachedIndexes = { value }
+          void idbDelete(LEGACY_ETA_DB_INDEX_KEY).catch(() => {})
+          return value
+        } catch {
+          // Malformed cache falls through to a rebuild below.
+        }
       }
 
-      // Rebuild from scratch
-      const value = await buildEtaDbIndexes(db, {
+      const [record, jointRoutes] = await Promise.all([getEtaDbRecord(), loadJointRoutes()])
+      const value = await buildEtaDbIndexes(record.db, {
         busCompanies: BUS_COMPANIES,
         jointRoutes,
       })
-      cachedIndexes = { md5, value }
+      cachedIndexes = { md5: record.md5, value }
 
-      // Persist to IDB (fire-and-forget)
       const meta = createMetaForPolicy(ETA_DB_POLICY)
-      idbSet(ETA_DB_INDEX_KEY, { value: serializeEtaDbIndexes(value), ...meta }).catch(() => {})
-
+      void Promise.resolve()
+        .then(() => idbSet(ETA_DB_INDEX_KEY, { value: serializeEtaDbIndexes(value), ...meta }))
+        .catch(() => {})
+      void idbDelete(LEGACY_ETA_DB_INDEX_KEY).catch(() => {})
       return value
     } finally {
       inFlightIndexes = null
@@ -289,23 +291,13 @@ export async function listKmbStops(): Promise<KmbStopSearchItem[]> {
   return kmbStops
 }
 
+let cachedKmbRoutes: { indexes: EtaDbIndexes; value: KmbRouteInfoLite[] } | null = null
+
 export async function listKmbRoutes(): Promise<KmbRouteInfoLite[]> {
-  const { kmbRouteListEntries } = await getEtaDbIndexes()
+  const indexes = await getEtaDbIndexes()
+  if (cachedKmbRoutes && cachedKmbRoutes.indexes === indexes) return cachedKmbRoutes.value
+  const { kmbRouteListEntries, regionIndex: regionsByFamily } = indexes
   const jointManifest = await loadJointRoutes()
-  // Regions need the stop-sharing components, which only exist after rows
-  // are built. Derive them from a light projection here.
-  const regionsByFamily = computeRouteRegions(
-    kmbRouteListEntries.flatMap((entry) =>
-      Array.from(new Set(entry.co.map((co) => String(co)))).flatMap((co) =>
-        (stopsForCo(entry, co) ?? []).map((stopId) => ({
-          co: co as AppCompany,
-          route: entry.route,
-          stopId,
-          gtfsId: normalizeGtfsId(entry.gtfsId),
-        }))
-      )
-    )
-  )
   const inferredJointRoutes = inferJointRouteNumbers(
     kmbRouteListEntries.map((entry) => ({
       co: entry.co,
@@ -315,7 +307,7 @@ export async function listKmbRoutes(): Promise<KmbRouteInfoLite[]> {
       serviceType: entry.serviceType,
     }))
   )
-  return kmbRouteListEntries.flatMap((entry, entryIndex) => {
+  const value = kmbRouteListEntries.flatMap((entry, entryIndex) => {
     const cos = Array.from(new Set(entry.co.map((co) => String(co)))).filter(
       (co) => isBusCompany(co as AppCompany) && stopsForCo(entry, co)?.length
     ) as AppCompany[]
@@ -343,7 +335,7 @@ export async function listKmbRoutes(): Promise<KmbRouteInfoLite[]> {
       co,
       route: entry.route,
       bound: normalizeBound((entry.bound as Record<string, string | undefined>)[co]),
-      serviceType: entry.serviceType,
+      serviceType: String(entry.serviceType ?? ''),
       gtfsId,
       region:
         (joint ? jointRegion : '') || regionsByFamily.get(`${co}|${route}`)?.get(gtfsId) || '',
@@ -355,6 +347,8 @@ export async function listKmbRoutes(): Promise<KmbRouteInfoLite[]> {
       routeEntry: entry,
     }))
   })
+  cachedKmbRoutes = { indexes, value }
+  return value
 }
 
 export async function listKmbRouteStops(): Promise<KmbRouteStopLite[]> {

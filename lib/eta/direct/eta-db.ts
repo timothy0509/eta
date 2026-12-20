@@ -329,7 +329,7 @@ export async function listKmbRoutes(): Promise<KmbRouteInfoLite[]> {
       co,
       route: entry.route,
       bound: normalizeBound((entry.bound as Record<string, string | undefined>)[co]),
-      serviceType: entry.serviceType,
+      serviceType: String(entry.serviceType ?? ''),
       gtfsId,
       region:
         (joint ? jointRegion : '') || regionsByFamily.get(`${co}|${route}`)?.get(gtfsId) || '',

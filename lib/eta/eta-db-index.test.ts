@@ -466,3 +466,26 @@ describe('buildEtaDbIndexes inferred joint cross-pairs', () => {
     expect(rows.map((row) => row.co).sort()).toEqual(['ctb', 'lwb'])
   })
 })
+
+describe('route stop serviceType normalization', () => {
+  it('stores and restores numeric upstream service types as strings', async () => {
+    const numericEntry = {
+      ...routeEntry('10', ['ctb'], { ctb: ['S1'] }),
+      serviceType: 1,
+      bound: { ctb: 'O' },
+    } as unknown as ReturnType<typeof routeEntry>
+    const indexes = await buildEtaDbIndexes(dbWith([numericEntry], ['S1']), {
+      busCompanies: ['ctb'],
+    })
+    expect(indexes.kmbRouteStops[0]?.serviceType).toBe('1')
+    expect(indexes.stopRoutesIndex.get('S1')?.[0]?.serviceType).toBe('1')
+
+    const serialized = serializeEtaDbIndexes(indexes)
+    serialized.dictionaries.serviceType = serialized.dictionaries.serviceType.map((value) =>
+      typeof value === 'string' ? Number(value) : value
+    )
+    const roundTripped = deserializeEtaDbIndexes(serialized)
+    expect(roundTripped.kmbRouteStops[0]?.serviceType).toBe('1')
+    expect(roundTripped.stopRoutesIndex.get('S1')?.[0]?.serviceType).toBe('1')
+  })
+})

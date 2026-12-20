@@ -1569,8 +1569,8 @@ export function KmbRoutesView({
         (rs) =>
           rs.route === variantSnapshot.route &&
           normalizeOperator(rs.co) === co &&
-          rs.bound === variantSnapshot.bound &&
-          rs.serviceType === variantSnapshot.serviceType &&
+          String(rs.bound) === String(variantSnapshot.bound) &&
+          String(rs.serviceType) === String(variantSnapshot.serviceType) &&
           (currentGtfsId ? String(rs.gtfsId ?? '').trim() === currentGtfsId : true)
       )
       // Joint detail keeps the primary stop order, then appends partner-only

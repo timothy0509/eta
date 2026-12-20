@@ -25,9 +25,47 @@ describe('buildRouteHolidayMappings', () => {
       },
     ]
     const mappings = buildRouteHolidayMappings(entries)
-    expect(mappings.get('nlb|1')?.differs).toBe(true)
-    expect(mappings.get('nlb|1')?.map.get(12.7)).toBe(21.4)
-    expect(mappings.get('nlb|1')?.map.get(11.9)).toBe(20)
+    expect(mappings.get('nlb|1|O')?.differs).toBe(true)
+    expect(mappings.get('nlb|1|O')?.map.get(12.7)).toBe(21.4)
+    expect(mappings.get('nlb|1|O')?.map.get(11.9)).toBe(20)
+  })
+
+  it('keeps outbound and inbound fare mappings separate', () => {
+    const entries = [
+      {
+        route: '2',
+        co: ['nlb'],
+        stops: { nlb: ['A', 'B', 'C'] },
+        bound: { nlb: 'O' },
+        fares: ['12.7', '11.9'],
+        faresHoliday: ['21.4', '20.0'],
+      },
+      {
+        route: '2',
+        co: ['nlb'],
+        stops: { nlb: ['X', 'Y', 'Z'] },
+        bound: { nlb: 'I' },
+        fares: ['12.7', '11.9'],
+        faresHoliday: ['20.0', '18.0'],
+      },
+    ]
+    const mappings = buildRouteHolidayMappings(entries)
+    expect(mappings.get('nlb|2|O')?.map.get(12.7)).toBe(21.4)
+    expect(mappings.get('nlb|2|I')?.map.get(12.7)).toBe(20)
+  })
+
+  it('uses a route-only key when the entry has no bound', () => {
+    const entries = [
+      {
+        route: '3',
+        co: ['nlb'],
+        stops: { nlb: ['A', 'B'] },
+        fares: ['3.9'],
+        faresHoliday: ['5.1'],
+      },
+    ]
+    const mappings = buildRouteHolidayMappings(entries)
+    expect(mappings.get('nlb|3')?.map.get(3.9)).toBe(5.1)
   })
 
   it('ignores routes with identical or zero holiday fares', () => {
@@ -92,5 +130,23 @@ describe('mapFareTableToHoliday', () => {
       null,
     ])
     expect(mapFareTableToHoliday(fares, { differs: false, map: mapping.map })).toBeNull()
+  })
+
+  it('bails out instead of inventing a holiday price for an unmapped tier', () => {
+    const fares = [
+      [
+        [1, 2.8],
+        [3, 15.4],
+      ],
+      null,
+    ]
+    const mapping = {
+      differs: true,
+      map: new Map([
+        [2.8, 5.6],
+        [12.7, 21.4],
+      ]),
+    }
+    expect(mapFareTableToHoliday(fares, mapping)).toBeNull()
   })
 })

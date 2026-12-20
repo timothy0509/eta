@@ -810,9 +810,19 @@ function buildFares({
       const serviceType = String(candidate.entry.serviceType ?? '')
       const route = String(candidate.entry.route ?? '').toUpperCase()
       const key = `${candidate.keyCo}|${route}|${candidate.bound}|${serviceType}|${routeId}`
-      const mapping =
-        holidayMappings.get(`${candidate.keyCo}|${route}`) ??
-        holidayMappings.get(`${String(candidate.co).toLowerCase()}|${route}`)
+      const bound = String(candidate.bound ?? '')
+        .trim()
+        .toUpperCase()
+      const companies = Array.from(
+        new Set([String(candidate.keyCo).toLowerCase(), String(candidate.co).toLowerCase()])
+      )
+      let mapping = null
+      for (const co of companies) {
+        mapping =
+          (bound && holidayMappings.get(`${co}|${route}|${bound}`)) ||
+          holidayMappings.get(`${co}|${route}`)
+        if (mapping) break
+      }
       const withHoliday = mapping?.differs
         ? mapFareTableToHoliday(result.table.fares, mapping)
         : null

@@ -315,10 +315,6 @@ export function StopSearch({
   const fallbackSessionRef = React.useRef<Promise<StopSearchSession> | null>(null)
   // Docs captured at send time, for tagging the matching response.
   const sendDocsRef = React.useRef<StopComputed[]>(stopComputed)
-  // Docs the worker session was last built from. Compared by identity so
-  // reopening with unchanged docs reuses the warm index.
-  const initDocsRef = React.useRef<StopComputed[] | null>(null)
-
   // A response is live when it answers the current query over the current
   // docs. Docs identity is render-safe; the session counter stays inside
   // effects and handlers for worker bookkeeping.
@@ -336,14 +332,16 @@ export function StopSearch({
   else groupedResults = liveResolved?.groups ?? interimGroups ?? []
   const showPending = isOpen && debouncedQuery.trim().length > 0 && liveResolved === null
 
+  // Create the worker per docs snapshot and initialize it in the same
+  // effect. In StrictMode the first worker is disposed and recreated; tying
+  // init to creation guarantees the live worker is always warmed with docs,
+  // so searches never sit in the pending dim state.
   React.useEffect(() => {
     if (typeof Worker === 'undefined') return
     let worker: Worker | null = null
     try {
       worker = new Worker(new URL('../../lib/eta/stop-search.worker', import.meta.url))
     } catch {
-      // No worker: the search effect below already falls back to the
-      // main-thread session when workerRef is null.
       workerRef.current = null
       return
     }
@@ -368,32 +366,17 @@ export function StopSearch({
       workerSessionRef.current += 1
       setWorkerFailed(true)
     }
+    workerSessionRef.current += 1
+    fallbackSessionRef.current = null
+    worker.postMessage({
+      type: 'init',
+      session: workerSessionRef.current,
+      docs: stopComputed,
+    })
     const active = worker
     return () => {
       active.terminate()
       if (workerRef.current === active) workerRef.current = null
-    }
-  }, [])
-
-  // Build the search session lazily on first open and rebuild it when the
-  // docs change while open, matching the old Fuse lifecycle (never built
-  // until the popover opens). The worker builds off-thread; the fallback
-  // session is rebuilt lazily on the next search instead.
-  // Warm the off-thread session as soon as the stop docs settle rather than
-  // on the first popover open, so opening search never blocks cloning 15k docs
-  // while its popover animation is playing.
-  React.useEffect(() => {
-    if (initDocsRef.current === stopComputed) return
-    initDocsRef.current = stopComputed
-    workerSessionRef.current += 1
-    fallbackSessionRef.current = null
-    const worker = workerRef.current
-    if (worker) {
-      worker.postMessage({
-        type: 'init',
-        session: workerSessionRef.current,
-        docs: stopComputed,
-      })
     }
   }, [stopComputed])
 
@@ -410,11 +393,25 @@ export function StopSearch({
     sendDocsRef.current = stopComputed
 
     const preferredCompany = preferredStopCompany ?? null
+    const docs = stopComputed
+    let cancelled = false
+    const answer = (groups: StopGroup[]): void => {
+      if (cancelled || session !== workerSessionRef.current || id !== queryIdRef.current) return
+      setResolved({ query, preferredCompany, docs, groups })
+    }
     const worker = workerFailed ? null : workerRef.current
     if (worker) {
       try {
         worker.postMessage({ type: 'search', session, id, query, preferredCompany })
-        return
+        // Watchdog: if the worker is wedged (for example a failed handshake),
+        // clear the pending dim state with prefix-only results.
+        const watchdog = window.setTimeout(() => {
+          answer(searchStopGroups(docs, null, query, preferredCompany))
+        }, 1200)
+        return () => {
+          cancelled = true
+          window.clearTimeout(watchdog)
+        }
       } catch {
         // Posting failed: drop the dead worker and fall through to the
         // main-thread session with the same session id.
@@ -424,12 +421,6 @@ export function StopSearch({
 
     if (!fallbackSessionRef.current) {
       fallbackSessionRef.current = createStopSearchSession(stopComputed)
-    }
-    const docs = stopComputed
-    let cancelled = false
-    const answer = (groups: StopGroup[]): void => {
-      if (cancelled || session !== workerSessionRef.current || id !== queryIdRef.current) return
-      setResolved({ query, preferredCompany, docs, groups })
     }
     void fallbackSessionRef.current.then(
       (fallback) => answer(fallback.search(query, preferredCompany)),

@@ -201,7 +201,7 @@ Keep your ETAs up-to-date automatically:
 1. Click the **Auto** button in the top toolbar
 2. Choose your refresh interval:
    - **10s** - Very frequent updates
-   - **15s** - Balanced (default)
+   - **15s** - Balanced
    - **30s** - Moderate updates
    - **60s** - Less frequent (default)
    - **Off** - Manual refresh only

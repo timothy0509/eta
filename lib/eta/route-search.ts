@@ -87,6 +87,50 @@ export async function loadRouteFuseIndex(
   }
 }
 
+type RouteKeySource = {
+  co?: unknown
+  route?: unknown
+  region?: unknown
+  operators?: string[]
+  routeGroupKey?: unknown
+}
+
+const rowOperatorsCache = new WeakMap<object, string[]>()
+const rowKeyCache = new WeakMap<object, string>()
+const routeKeysBySignature = new Map<string, string>()
+
+function operatorsFor(source: RouteKeySource): string[] {
+  const key = source as object
+  const cached = rowOperatorsCache.get(key)
+  if (cached) return cached
+  const operators = staleJointOperators(source)
+  rowOperatorsCache.set(key, operators)
+  return operators
+}
+
+function routeKeyFor(source: RouteKeySource): string {
+  const row = source as object
+  const cached = rowKeyCache.get(row)
+  if (cached !== undefined) return cached
+  const operators = operatorsFor(source)
+  const signature = `${String(source.co ?? '')}\u0000${String(source.route ?? '')}\u0000${String(
+    source.region ?? ''
+  )}\u0000${String(source.routeGroupKey ?? '')}\u0000${operators.join(',')}`
+  let key = routeKeysBySignature.get(signature)
+  if (key === undefined) {
+    key = canonicalRouteSearchKey(
+      source.co,
+      source.route,
+      source.region,
+      operators,
+      source.routeGroupKey
+    )
+    routeKeysBySignature.set(signature, key)
+  }
+  rowKeyCache.set(row, key)
+  return key
+}
+
 const MAX_STOP_IDS_PER_ROUTE = 40
 const MAX_STOP_NAMES_PER_ROUTE = 60
 
@@ -105,11 +149,14 @@ export function normalizeRouteQuery(query: string): {
   }
 }
 
+const naturalCollator = new Intl.Collator(undefined, { numeric: true })
+const plainCollator = new Intl.Collator()
+
 export function compareRouteEntries(a: RouteSearchEntry, b: RouteSearchEntry): number {
   return (
-    a.route.localeCompare(b.route, undefined, { numeric: true }) ||
-    a.co.localeCompare(b.co) ||
-    a.region.localeCompare(b.region)
+    naturalCollator.compare(a.route, b.route) ||
+    plainCollator.compare(a.co, b.co) ||
+    plainCollator.compare(a.region, b.region)
   )
 }
 
@@ -149,10 +196,8 @@ export function compareRouteVariants(a: RouteVariantLike, b: RouteVariantLike): 
   return (
     serviceTypeRank(a.serviceType) - serviceTypeRank(b.serviceType) ||
     boundRank(a.bound) - boundRank(b.bound) ||
-    String(a.serviceType ?? '').localeCompare(String(b.serviceType ?? ''), undefined, {
-      numeric: true,
-    }) ||
-    String(a.bound ?? '').localeCompare(String(b.bound ?? ''))
+    naturalCollator.compare(String(a.serviceType ?? ''), String(b.serviceType ?? '')) ||
+    plainCollator.compare(String(a.bound ?? ''), String(b.bound ?? ''))
   )
 }
 
@@ -207,23 +252,15 @@ function canonicalRouteSearchKey(
  * plus the full route-stop table joined with stop names. Pure and
  * memo-friendly.
  */
-export function buildRouteSearchIndex(
+function* buildRouteSearchIndexSteps(
   routes: KmbRouteInfoLite[],
   routeStops: KmbRouteStopLite[],
   stopsById: Map<string, KmbStopSearchItem>,
   options: { preferredJointOperator?: string | null } = {}
-): RouteSearchEntry[] {
-  // Stale cached rows may predate the `operators` field; the shared
-  // helper restores the joint partner from the variant key.
-  const operatorsOf = (entry: {
-    co?: unknown
-    operators?: string[]
-    jointVariantKey?: string
-  }): string[] => staleJointOperators(entry)
-
+): Generator<void, RouteSearchEntry[]> {
   const variantsByKey = new Map<string, KmbRouteInfoLite[]>()
   for (const r of routes) {
-    const key = canonicalRouteSearchKey(r.co, r.route, r.region, operatorsOf(r), r.routeGroupKey)
+    const key = routeKeyFor(r)
     const list = variantsByKey.get(key)
     if (list) list.push(r)
     else variantsByKey.set(key, [r])
@@ -231,27 +268,31 @@ export function buildRouteSearchIndex(
 
   const primaryByKey = new Map<string, string>()
   for (const [key, variants] of variantsByKey) {
-    const ops = variants.flatMap((v) => operatorsOf(v))
+    const ops = variants.flatMap((v) => operatorsFor(v))
     primaryByKey.set(key, pickPrimaryOperator(ops, options.preferredJointOperator))
   }
 
   const stopIdsByKey = new Map<string, { ids: string[]; seen: Set<string>; total: number }>()
   const allStopIdsByKey = new Map<string, Set<string>>()
-  // Group raw rows by region plus bound plus service type so each
-  // direction stays separate, keeping seq order for the via line.
+  const normalizedCoCache = new Map<string, string>()
+  const normalizeCo = (co: unknown) => {
+    const raw = String(co ?? '')
+    let normalized = normalizedCoCache.get(raw)
+    if (normalized === undefined) {
+      normalized = normalizeOperator(raw)
+      normalizedCoCache.set(raw, normalized)
+    }
+    return normalized
+  }
+  const deferredSecondary: Array<{ key: string; rs: KmbRouteStopLite }> = []
+  // One pass over the ~78k route-stop rows: group by direction for the via
+  // line and fill the primary operator's stop bucket at the same time.
   const rowsByVariantKey = new Map<string, KmbRouteStopLite[]>()
-  for (const rs of routeStops) {
-    const routeKey = canonicalRouteSearchKey(
-      rs.co,
-      rs.route,
-      rs.region,
-      operatorsOf(rs),
-      rs.routeGroupKey
-    )
+  for (let rsIndex = 0; rsIndex < routeStops.length; rsIndex += 1) {
+    if ((rsIndex & 1023) === 1023) yield
+    const rs = routeStops[rsIndex]!
+    const routeKey = routeKeyFor(rs)
     if (!variantsByKey.has(routeKey)) continue
-    // Joint rows share a `jointVariantKey` across operators. Use it for
-    // the direction group because KMB and CTB often label the same
-    // physical direction with opposite bounds.
     const variantKey = rs.jointVariantKey
       ? `${routeKey}|joint:${rs.jointVariantKey}|${String(rs.serviceType ?? '')}`
       : `${routeKey}|${String(rs.bound ?? '')}|${String(rs.serviceType ?? '')}`
@@ -264,38 +305,48 @@ export function buildRouteSearchIndex(
       allStopIdsByKey.set(routeKey, names)
     }
     if (names.size < MAX_STOP_NAMES_PER_ROUTE) names.add(rs.stopId)
-  }
-  for (const rows of rowsByVariantKey.values()) {
-    rows.sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))
-  }
 
-  // Two passes so a joint route displays the primary operator's stop ids
-  // and counts each physical stop once, even though it has one stop id
-  // per operator.
-  for (const primaryPass of [true, false]) {
-    for (const rs of routeStops) {
-      const key = canonicalRouteSearchKey(
-        rs.co,
-        rs.route,
-        rs.region,
-        operatorsOf(rs),
-        rs.routeGroupKey
-      )
-      if (!variantsByKey.has(key)) continue
-      const primary = primaryByKey.get(key) ?? normalizeOperator(String(rs.co))
-      const isPrimaryRow = normalizeOperator(String(rs.co)) === primary
-      if (primaryPass !== isPrimaryRow) continue
-      let bucket = stopIdsByKey.get(key)
-      if (!bucket) {
-        bucket = { ids: [], seen: new Set(), total: 0 }
-        stopIdsByKey.set(key, bucket)
-      }
-      const groupKey = rs.jointGroupKey || rs.stopId
-      if (bucket.seen.has(groupKey)) continue
-      bucket.seen.add(groupKey)
-      bucket.total += 1
-      if (bucket.ids.length < MAX_STOP_IDS_PER_ROUTE) bucket.ids.push(rs.stopId)
+    const primary = primaryByKey.get(routeKey) ?? normalizeCo(rs.co)
+    if (normalizeCo(rs.co) !== primary) {
+      deferredSecondary.push({ key: routeKey, rs })
+      continue
     }
+    let bucket = stopIdsByKey.get(routeKey)
+    if (!bucket) {
+      bucket = { ids: [], seen: new Set(), total: 0 }
+      stopIdsByKey.set(routeKey, bucket)
+    }
+    const groupKey = rs.jointGroupKey || rs.stopId
+    if (bucket.seen.has(groupKey)) continue
+    bucket.seen.add(groupKey)
+    bucket.total += 1
+    if (bucket.ids.length < MAX_STOP_IDS_PER_ROUTE) bucket.ids.push(rs.stopId)
+  }
+  let rowGroupIndex = 0
+  for (const rows of rowsByVariantKey.values()) {
+    if ((rowGroupIndex++ & 127) === 0) yield
+    let sorted = true
+    for (let i = 1; i < rows.length; i += 1) {
+      if ((Number(rows[i - 1]!.seq) || 0) > (Number(rows[i]!.seq) || 0)) {
+        sorted = false
+        break
+      }
+    }
+    if (!sorted) rows.sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))
+  }
+  for (let deferredIndex = 0; deferredIndex < deferredSecondary.length; deferredIndex += 1) {
+    if ((deferredIndex & 1023) === 1023) yield
+    const { key, rs } = deferredSecondary[deferredIndex]!
+    let bucket = stopIdsByKey.get(key)
+    if (!bucket) {
+      bucket = { ids: [], seen: new Set(), total: 0 }
+      stopIdsByKey.set(key, bucket)
+    }
+    const groupKey = rs.jointGroupKey || rs.stopId
+    if (bucket.seen.has(groupKey)) continue
+    bucket.seen.add(groupKey)
+    bucket.total += 1
+    if (bucket.ids.length < MAX_STOP_IDS_PER_ROUTE) bucket.ids.push(rs.stopId)
   }
 
   const collectStopIds = (rows: KmbRouteStopLite[], primary: string): string[] => {
@@ -314,7 +365,9 @@ export function buildRouteSearchIndex(
   }
 
   const entries: RouteSearchEntry[] = []
+  let entryCounter = 0
   for (const [key, variants] of variantsByKey) {
+    if ((entryCounter++ & 31) === 0) yield
     const first = variants[0]
     if (!first) continue
     const co = primaryByKey.get(key) ?? normalizeOperator(String(first.co))
@@ -330,12 +383,12 @@ export function buildRouteSearchIndex(
     const preferredOperator = String(options.preferredJointOperator ?? '')
       .trim()
       .toLowerCase()
-    const actualJoint = variants.filter((v) => operatorsOf(v).length > 1)
+    const actualJoint = variants.filter((v) => operatorsFor(v).length > 1)
     const preferredJoint = preferredOperator
-      ? actualJoint.filter((v) => operatorsOf(v).includes(preferredOperator))
+      ? actualJoint.filter((v) => operatorsFor(v).includes(preferredOperator))
       : []
     const preferredVariants = preferredOperator
-      ? variants.filter((v) => operatorsOf(v).includes(preferredOperator))
+      ? variants.filter((v) => operatorsFor(v).includes(preferredOperator))
       : []
     const canonicalPool =
       preferredJoint.length > 0
@@ -374,7 +427,9 @@ export function buildRouteSearchIndex(
     const stopNames: string[] = []
     const stopNameSeen = new Set<string>()
     const nameStopIds = allStopIdsByKey.get(key) ?? new Set(stopIds)
+    let nameCounter = 0
     for (const stopId of nameStopIds) {
+      if ((nameCounter++ & 31) === 0) yield
       const stop = stopsById.get(stopId)
       if (!stop) continue
       for (const name of [stop.nameEn, stop.nameTc, stop.nameSc]) {
@@ -387,7 +442,7 @@ export function buildRouteSearchIndex(
       }
     }
 
-    const operatorSet = new Set(variants.flatMap((v) => operatorsOf(v)))
+    const operatorSet = new Set(variants.flatMap((v) => operatorsFor(v)))
     const remainingOperators = Array.from(operatorSet)
       .filter((op) => op !== primary)
       .sort()
@@ -448,6 +503,55 @@ export function buildRouteSearchIndex(
   }
 
   return entries.sort(compareRouteEntries)
+}
+
+export function buildRouteSearchIndex(
+  routes: KmbRouteInfoLite[],
+  routeStops: KmbRouteStopLite[],
+  stopsById: Map<string, KmbStopSearchItem>,
+  options: { preferredJointOperator?: string | null } = {}
+): RouteSearchEntry[] {
+  const steps = buildRouteSearchIndexSteps(routes, routeStops, stopsById, options)
+  let result = steps.next()
+  while (!result.done) result = steps.next()
+  return result.value
+}
+
+function yieldToMainThread(): Promise<void> {
+  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler
+  if (typeof scheduler?.yield === 'function') return scheduler.yield()
+  if (typeof MessageChannel === 'function') {
+    return new Promise((resolve) => {
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => {
+        channel.port1.close()
+        resolve()
+      }
+      channel.port2.postMessage(null)
+    })
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+/** Build the route search index in ~4 ms slices so background warm-up never stalls a frame. */
+export async function buildRouteSearchIndexAsync(
+  routes: KmbRouteInfoLite[],
+  routeStops: KmbRouteStopLite[],
+  stopsById: Map<string, KmbStopSearchItem>,
+  options: { preferredJointOperator?: string | null } = {}
+): Promise<RouteSearchEntry[]> {
+  const steps = buildRouteSearchIndexSteps(routes, routeStops, stopsById, options)
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
+  let sliceStart = now()
+  let result = steps.next()
+  while (!result.done) {
+    if (now() - sliceStart >= 4) {
+      await yieldToMainThread()
+      sliceStart = now()
+    }
+    result = steps.next()
+  }
+  return result.value
 }
 
 type ScoredHit = {
@@ -677,13 +781,7 @@ export function countRoutesByStopName(
     if (!stopId) continue
     const key = nameByStopId.get(stopId)
     if (!key) continue
-    const routeKey = canonicalRouteSearchKey(
-      rs.co,
-      rs.route,
-      rs.region,
-      (rs as { operators?: string[] }).operators ?? [rs.co],
-      (rs as { routeGroupKey?: string }).routeGroupKey
-    )
+    const routeKey = routeKeyFor(rs as RouteKeySource)
     let set = byName.get(key)
     if (!set) {
       set = new Set()

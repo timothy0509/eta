@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { StopSearch } from '@/components/eta/stop-search'
@@ -90,5 +90,53 @@ describe('StopSearch', () => {
         (document.body.textContent ?? '').indexOf(abc.textContent ?? '')
     ).toBe(true)
     unmount()
+  })
+
+  it('uses a recreated worker after a transient worker error', async () => {
+    class FakeWorker {
+      static instances: FakeWorker[] = []
+      onmessage: ((event: MessageEvent) => void) | null = null
+      onerror: ((event: Event) => void) | null = null
+      postMessage = vi.fn()
+      terminate = vi.fn()
+      constructor() {
+        FakeWorker.instances.push(this)
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker)
+    const props = {
+      lang: 'en' as const,
+      stops: STOPS,
+      onSelectStop: vi.fn(),
+      onSelectStops: vi.fn(),
+      onSelectContains: vi.fn(),
+    }
+    try {
+      const { rerender, unmount } = render(<StopSearch {...props} />)
+      fireEvent.click(screen.getByRole('combobox'))
+      const input = document.querySelector('input')
+      fireEvent.change(input!, { target: { value: 'abx' } })
+
+      expect(FakeWorker.instances).toHaveLength(1)
+      const first = FakeWorker.instances[0]!
+      await waitFor(() =>
+        expect(first.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'search' }))
+      )
+
+      act(() => {
+        first.onerror?.(new Event('error'))
+      })
+      rerender(<StopSearch {...props} stops={[...STOPS]} />)
+
+      await waitFor(() => expect(FakeWorker.instances).toHaveLength(2))
+      const second = FakeWorker.instances[1]!
+      await waitFor(() =>
+        expect(second.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'search' }))
+      )
+      expect(first.terminate).toHaveBeenCalled()
+      unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

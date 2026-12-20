@@ -537,6 +537,10 @@ export type EtaDbIndexes = {
   regionIndex: Map<string, Map<string, string>>
   /** Variant key → region, for display plumbing that only has a key. */
   regionByVariantKey: Map<string, string>
+  /** Per kmbRouteStops row, the index of its kmbRouteListEntries source entry. */
+  routeStopEntryIndices?: number[] | Uint32Array
+  /** Per kmbRouteStops row, the region written into stopRoutesIndex. */
+  stopRouteRegions?: string[]
 }
 
 export type BuildEtaDbIndexesOptions = {
@@ -571,10 +575,22 @@ export function routeStopSeqKey(params: {
 }
 
 function yieldToMain(): Promise<void> {
+  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler
+  if (typeof scheduler?.yield === 'function') return scheduler.yield()
+  if (typeof MessageChannel === 'function') {
+    return new Promise((resolve) => {
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => {
+        channel.port1.close()
+        resolve()
+      }
+      channel.port2.postMessage(null)
+    })
+  }
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-const CHUNK_SIZE = 500
+const SLICE_BUDGET_MS = 4
 
 type StopPoint = { lat: number; lng: number }
 
@@ -709,8 +725,19 @@ const EMPTY_JOINT_META: Omit<JointStopMeta, 'operators'> = {
   siblingStopIds: [],
 }
 
-function jointMetaFor(meta: JointStopMeta | undefined, co: string): JointStopMeta {
-  if (meta) return meta
+type RoutePlan = {
+  entry: RouteListEntry
+  entryIndex: number
+  cos: AppCompany[]
+  operators: string[]
+  routeGroupKey: string
+  joint: boolean
+  jointVariantKey: string
+  jointMetaByCo: Map<string, JointStopMeta[]>
+}
+
+/** Shared fallback for non-joint rows; loops only replace its operators per co. */
+function nonJointMeta(co: string): JointStopMeta {
   return { ...EMPTY_JOINT_META, operators: [co] }
 }
 
@@ -719,14 +746,25 @@ export async function buildEtaDbIndexes(
   options: BuildEtaDbIndexesOptions
 ): Promise<EtaDbIndexes> {
   const { busCompanies, jointRoutes } = options
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
+  let sliceStart = now()
+  const maybeYield = async () => {
+    if (now() - sliceStart < SLICE_BUDGET_MS) return
+    await yieldToMain()
+    sliceStart = now()
+  }
 
   const stopCoords = new Map<string, StopPoint>()
+  let stopIndex = 0
   for (const [stopId, stop] of Object.entries(db.stopList)) {
     const id = normalizeStopId(stopId)
     const lat = Number(stop.location?.lat)
     const lng = Number(stop.location?.lng)
     if (id && Number.isFinite(lat) && Number.isFinite(lng)) stopCoords.set(id, { lat, lng })
+    if ((++stopIndex & 255) === 0) await maybeYield()
   }
+
+  await maybeYield()
 
   const busCompanySet = new Set<AppCompany>(busCompanies)
   const kmbRouteListEntries = Object.values(db.routeList)
@@ -747,7 +785,10 @@ export async function buildEtaDbIndexes(
     }))
   )
 
-  const plans = kmbRouteListEntries.map((entry, entryIndex) => {
+  const plans: RoutePlan[] = []
+  for (let i = 0; i < kmbRouteListEntries.length; i += 1) {
+    const entry = kmbRouteListEntries[i]!
+    const entryIndex = i
     const cos = Array.from(new Set(entry.co.map((co) => String(co)))).filter(
       (co) => busCompanySet.has(co as AppCompany) && (stopsForCo(entry, co)?.length ?? 0) > 0
     ) as AppCompany[]
@@ -765,18 +806,7 @@ export async function buildEtaDbIndexes(
         : ''
     const routeGroupKey = jointRouteGroupKey(jointRoutes, entry.route, matchCos) || inferredGroup
     const jointVariantKey = joint ? jointVariantKeyForEntry(entryIndex) : ''
-    const jointMetaByCo = joint
-      ? buildJointStopMetas(entry, jointVariantKey, jointOperators, stopCoords)
-      : new Map(
-          cos.map((co) => [
-            co,
-            (stopsForCo(entry, co) ?? []).map((_, _index) => ({
-              ...EMPTY_JOINT_META,
-              operators: [co],
-            })),
-          ])
-        )
-    return {
+    plans.push({
       entry,
       entryIndex,
       cos,
@@ -784,17 +814,24 @@ export async function buildEtaDbIndexes(
       routeGroupKey,
       joint,
       jointVariantKey,
-      jointMetaByCo,
-    }
-  })
+      // Non-joint routes need no per-stop metadata. Allocating one object per
+      // stop here built ~77k throwaway records during startup.
+      jointMetaByCo: joint
+        ? buildJointStopMetas(entry, jointVariantKey, jointOperators, stopCoords)
+        : new Map(),
+    })
+    if ((i + 1) % 16 === 0) await maybeYield()
+  }
 
   // Some joint route numbers (101R) arrive as two separate one-operator
   // entries instead of one entry with two stop arrays. Pair those entries
   // by route group, service type and normalized termini so their stops still
   // fan out to both operators. KMB-family matching treats `lwb` as `kmb`
   // so LWB+CTB pairs (S1/R8) still meet, while rows keep actual companies.
-  const crossPairCandidates = new Map<string, typeof plans>()
+  const crossPairCandidates = new Map<string, RoutePlan[]>()
+  let crossScan = 0
   for (const plan of plans) {
+    if ((++crossScan & 127) === 0) await maybeYield()
     if (!plan.routeGroupKey || plan.joint || plan.cos.length !== 1) continue
     const matchCo = toJointMatchCo(plan.cos[0] ?? '')
     if (matchCo !== 'kmb' && matchCo !== 'ctb') continue
@@ -816,6 +853,8 @@ export async function buildEtaDbIndexes(
     crossPairCandidates.set(key, list)
   }
 
+  await maybeYield()
+
   let crossPairIndex = 0
   for (const list of crossPairCandidates.values()) {
     const kmbPlan = list.find((plan) => toJointMatchCo(plan.cos[0] ?? '') === 'kmb')
@@ -834,6 +873,14 @@ export async function buildEtaDbIndexes(
       plan.operators = pairOperators
       plan.jointVariantKey = jointVariantKey
     }
+    const makeMeta = (co: string) => () => ({
+      operators: [co],
+      jointVariantKey: '',
+      jointGroupKey: '',
+      siblingStopIds: [],
+    })
+    kmbPlan.jointMetaByCo.set(kmbCo, kmbStops.map(makeMeta(kmbCo)))
+    ctbPlan.jointMetaByCo.set(ctbCo, ctbStops.map(makeMeta(ctbCo)))
     // Pair stops with the same coordinate guard as same-entry joints:
     // same index only when co-located, else nearest unused stop within
     // the match radius. Pure index pairing attributes the sibling's ETAs
@@ -877,36 +924,43 @@ export async function buildEtaDbIndexes(
       usedCtb.add(matchIndex)
       const jointGroupKey = `${jointVariantKey}:${paired}`
       paired += 1
-      const kmbMeta = kmbPlan.jointMetaByCo.get(kmbCo)
-      const ctbMeta = ctbPlan.jointMetaByCo.get(ctbCo)
-      if (!kmbMeta || !ctbMeta) continue
-      kmbMeta[index] = {
+      const kmbMetas = kmbPlan.jointMetaByCo.get(kmbCo)
+      const ctbMetas = ctbPlan.jointMetaByCo.get(ctbCo)
+      if (!kmbMetas || !ctbMetas) continue
+      kmbMetas[index] = {
         operators: pairOperators,
         jointVariantKey,
         jointGroupKey,
         siblingStopIds: [ctbStop],
       }
-      ctbMeta[matchIndex] = {
+      ctbMetas[matchIndex] = {
         operators: pairOperators,
         jointVariantKey,
         jointGroupKey,
         siblingStopIds: [kmbStop],
       }
     }
+    await maybeYield()
   }
+
+  await maybeYield()
 
   const routeStopSeqIndex = new Map<string, number>()
   const kmbRouteStops: KmbRouteStopLite[] = []
-  for (const plan of plans) {
+  const routeStopEntryIndices: number[] = []
+  for (let planIndex = 0; planIndex < plans.length; planIndex += 1) {
+    const plan = plans[planIndex]!
     const { entry, cos, jointMetaByCo } = plan
     for (const co of cos) {
       const stops = stopsForCo(entry, co) ?? []
       const bound = normalizeBound((entry.bound as Record<string, string | undefined>)[co])
       const gtfsId = normalizeGtfsId(entry.gtfsId)
       const metas = jointMetaByCo.get(co) ?? []
+      const fallbackMeta = nonJointMeta(co)
       for (let idx = 0; idx < stops.length; idx += 1) {
+        if ((idx & 255) === 255) await maybeYield()
         const normalizedStopId = normalizeStopId(stops[idx])
-        const meta = jointMetaFor(metas[idx], co)
+        const meta = metas[idx] ?? fallbackMeta
         const seqKey = routeStopSeqKey({
           co,
           route: entry.route,
@@ -922,7 +976,7 @@ export async function buildEtaDbIndexes(
           co,
           route: entry.route,
           bound,
-          serviceType: entry.serviceType,
+          serviceType: String(entry.serviceType ?? ''),
           seq: idx + 1,
           stopId: normalizedStopId,
           gtfsId,
@@ -933,9 +987,13 @@ export async function buildEtaDbIndexes(
           jointGroupKey: meta.jointGroupKey,
           siblingStopIds: meta.siblingStopIds,
         })
+        routeStopEntryIndices.push(plan.entryIndex)
       }
     }
+    if ((planIndex + 1) % 8 === 0) await maybeYield()
   }
+
+  await maybeYield()
 
   // Region labels merge gtfsIds that share stops (branches/short workings)
   // and split disjoint ones (same GMB number in different regions).
@@ -955,7 +1013,9 @@ export async function buildEtaDbIndexes(
     jointRegionByVariant.set(plan.jointVariantKey, `joint|${route}|1`)
   }
 
+  let regionRow = 0
   for (const row of kmbRouteStops) {
+    if ((++regionRow & 4095) === 0) await maybeYield()
     const jointRegion = row.jointVariantKey
       ? jointRegionByVariant.get(row.jointVariantKey)
       : undefined
@@ -964,7 +1024,7 @@ export async function buildEtaDbIndexes(
       jointRegion ?? regionsByFamily.get(familyKey)?.get(normalizeGtfsId(row.gtfsId)) ?? ''
   }
 
-  await yieldToMain()
+  await maybeYield()
 
   const busStopIds = new Set(kmbRouteStops.map((entry) => entry.stopId).filter(Boolean))
   const kmbStops: KmbStopSearchItem[] = Object.entries(db.stopList)
@@ -979,7 +1039,7 @@ export async function buildEtaDbIndexes(
     }))
     .filter((s) => s.stopId && s.nameEn && busStopIds.has(s.stopId))
 
-  await yieldToMain()
+  await maybeYield()
 
   const mtrRoutes = Object.values(db.routeList).filter((entry) => entry.co.includes('mtr'))
   const lrtRoutes = Object.values(db.routeList).filter((entry) => entry.co.includes('lightRail'))
@@ -989,8 +1049,9 @@ export async function buildEtaDbIndexes(
   const stopRoutesIndex = new Map<string, StopRouteEntry[]>()
   const routeVariantIndex = new Map<string, RouteListEntry>()
   const regionByVariantKey = new Map<string, string>()
+  const stopRouteRegions: string[] = new Array(kmbRouteStops.length)
+  let stopRouteRow = 0
 
-  let processed = 0
   for (const plan of plans) {
     const { entry, cos, jointMetaByCo } = plan
     const route = String(entry.route ?? '').toUpperCase()
@@ -1016,11 +1077,15 @@ export async function buildEtaDbIndexes(
         regionByVariantKey.set(variantKey, familyRegion)
       }
       const metas = jointMetaByCo.get(co) ?? []
+      const fallbackMeta = nonJointMeta(co)
       for (let idx = 0; idx < stops.length; idx++) {
+        if ((idx & 255) === 255) await maybeYield()
+        stopRouteRegions[stopRouteRow] = familyRegion
+        stopRouteRow += 1
         const stopId = stops[idx]
         const key = normalizeStopId(stopId)
         if (!key) continue
-        const meta = jointMetaFor(metas[idx], co)
+        const meta = metas[idx] ?? fallbackMeta
         const candidateKey = variantKey
         const seen = stationToRouteDedup.get(key) ?? new Set<string>()
         if (!seen.has(candidateKey)) {
@@ -1036,7 +1101,7 @@ export async function buildEtaDbIndexes(
           co,
           route: entry.route,
           bound,
-          serviceType: entry.serviceType,
+          serviceType: String(entry.serviceType ?? ''),
           seq: idx,
           gtfsId,
           region: familyRegion,
@@ -1049,10 +1114,7 @@ export async function buildEtaDbIndexes(
         stopRoutesIndex.set(key, routeList)
       }
     }
-    processed += 1
-    if (processed % CHUNK_SIZE === 0) {
-      await yieldToMain()
-    }
+    await maybeYield()
   }
 
   for (const stop of kmbStops) {
@@ -1072,34 +1134,208 @@ export async function buildEtaDbIndexes(
     routeVariantIndex,
     regionIndex: regionsByFamily,
     regionByVariantKey,
+    routeStopEntryIndices,
+    stopRouteRegions,
   }
 }
 
 export type SerializedEtaDbIndexes = {
+  version: 2
   kmbRouteListEntries: RouteListEntry[]
   kmbStops: KmbStopSearchItem[]
-  kmbRouteStops: KmbRouteStopLite[]
   mtrRoutes: RouteListEntry[]
   lrtRoutes: RouteListEntry[]
-  stationToRouteIndex: [string, BusRouteCandidate[]][]
-  routeStopSeqIndex: [string, number][]
-  stopRoutesIndex: [string, StopRouteEntry[]][]
-  routeVariantIndex: [string, RouteListEntry][]
+  dictionaries: {
+    co: string[]
+    route: string[]
+    bound: string[]
+    serviceType: Array<string | number>
+    stopId: string[]
+    gtfsId: string[]
+    region: string[]
+    stopRouteRegion: string[]
+    operators: string[]
+    routeGroupKey: string[]
+    jointVariantKey: string[]
+    jointGroupKey: string[]
+    siblingStopIds: string[]
+  }
+  columns: {
+    co: Uint16Array | Uint32Array
+    route: Uint16Array | Uint32Array
+    bound: Uint16Array | Uint32Array
+    serviceType: Uint16Array | Uint32Array
+    stopId: Uint16Array | Uint32Array
+    gtfsId: Uint16Array | Uint32Array
+    region: Uint16Array | Uint32Array
+    stopRouteRegion: Uint16Array | Uint32Array
+    operators: Uint16Array | Uint32Array
+    routeGroupKey: Uint16Array | Uint32Array
+    jointVariantKey: Uint16Array | Uint32Array
+    jointGroupKey: Uint16Array | Uint32Array
+    siblingStopIds: Uint16Array | Uint32Array
+    seq: Uint16Array | Uint32Array
+    entryIndex: Uint16Array | Uint32Array
+  }
+  routeVariantIndex: [string, number][]
   regionIndex: [string, [string, string][]][]
   regionByVariantKey: [string, string][]
 }
 
+function columnType(size: number, maxValue: number): Uint16Array | Uint32Array {
+  return maxValue <= 0xffff ? new Uint16Array(size) : new Uint32Array(size)
+}
+
+function encodeValues(rawValues: unknown[]): {
+  values: Array<string | number>
+  column: Uint16Array | Uint32Array
+} {
+  const map = new Map<string, number>()
+  const values: Array<string | number> = []
+  const keys = new Array<string>(rawValues.length)
+  for (let i = 0; i < rawValues.length; i += 1) {
+    const raw = rawValues[i]
+    const key = `${typeof raw}:${String(raw)}`
+    keys[i] = key
+    if (!map.has(key)) {
+      map.set(key, values.length)
+      values.push(raw as string | number)
+    }
+  }
+  const column = columnType(rawValues.length, values.length - 1)
+  for (let i = 0; i < rawValues.length; i += 1) {
+    column[i] = map.get(keys[i]!)!
+  }
+  return { values, column }
+}
+
+function encodeColumn(
+  rows: KmbRouteStopLite[],
+  pick: (row: KmbRouteStopLite) => unknown
+): { values: Array<string | number>; column: Uint16Array | Uint32Array } {
+  return encodeValues(rows.map(pick))
+}
+
+function encodeJsonColumn(
+  rows: KmbRouteStopLite[],
+  pick: (row: KmbRouteStopLite) => unknown
+): { values: string[]; column: Uint16Array | Uint32Array } {
+  const map = new Map<string, number>()
+  const values: string[] = []
+  const column = columnType(rows.length, rows.length)
+  for (let i = 0; i < rows.length; i += 1) {
+    const key = JSON.stringify(pick(rows[i]!) ?? [])
+    let index = map.get(key)
+    if (index === undefined) {
+      index = values.length
+      map.set(key, index)
+      values.push(key)
+    }
+    column[i] = index
+  }
+  return { values, column }
+}
+
+/**
+ * Compact on-disk shape. The old format stored the derived stop/route maps
+ * directly, which duplicated full RouteListEntry objects across ~140 MB of
+ * structured clone data. Here only the raw lists plus columnar route-stop
+ * rows are persisted; derived maps are rebuilt in one pass on load.
+ */
 export function serializeEtaDbIndexes(indexes: EtaDbIndexes): SerializedEtaDbIndexes {
+  const entries = [...indexes.kmbRouteListEntries]
+  const entryIndexById = new Map<RouteListEntry, number>()
+  entries.forEach((entry, index) => entryIndexById.set(entry, index))
+  const ensureEntryIndex = (entry: RouteListEntry | undefined): number => {
+    if (!entry) return 0
+    let index = entryIndexById.get(entry)
+    if (index === undefined) {
+      index = entries.length
+      entries.push(entry)
+      entryIndexById.set(entry, index)
+    }
+    return index
+  }
+
+  const rows = indexes.kmbRouteStops
+  const co = encodeColumn(rows, (r) => r.co)
+  const route = encodeColumn(rows, (r) => r.route)
+  const bound = encodeColumn(rows, (r) => r.bound)
+  const serviceType = encodeColumn(rows, (r) => r.serviceType)
+  const stopId = encodeColumn(rows, (r) => r.stopId)
+  const gtfsId = encodeColumn(rows, (r) => r.gtfsId)
+  const region = encodeColumn(rows, (r) => r.region)
+  const stopRouteRegion = encodeValues(
+    indexes.stopRouteRegions ? Array.from(indexes.stopRouteRegions) : rows.map((r) => r.region)
+  )
+  const routeGroupKey = encodeColumn(rows, (r) => r.routeGroupKey ?? '')
+  const jointVariantKey = encodeColumn(rows, (r) => r.jointVariantKey ?? '')
+  const jointGroupKey = encodeColumn(rows, (r) => r.jointGroupKey ?? '')
+  const operators = encodeJsonColumn(rows, (r) => r.operators)
+  const siblingStopIds = encodeJsonColumn(rows, (r) => r.siblingStopIds)
+
+  const seq = columnType(rows.length, rows.length)
+  const entryIndex = columnType(rows.length, entries.length)
+  const variantKeyCache = new Map<string, string>()
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]!
+    seq[i] = row.seq
+    const storedIndex = indexes.routeStopEntryIndices?.[i]
+    if (storedIndex !== undefined) {
+      entryIndex[i] = ensureEntryIndex(entries[storedIndex])
+      continue
+    }
+    const cacheKey = `${row.co}|${row.route}|${row.bound}|${row.serviceType}|${row.gtfsId}`
+    let variantKey = variantKeyCache.get(cacheKey)
+    if (variantKey === undefined) {
+      variantKey = routeVariantKey(row)
+      variantKeyCache.set(cacheKey, variantKey)
+    }
+    entryIndex[i] = ensureEntryIndex(indexes.routeVariantIndex.get(variantKey))
+  }
+
   return {
-    kmbRouteListEntries: indexes.kmbRouteListEntries,
+    version: 2,
+    kmbRouteListEntries: entries,
     kmbStops: indexes.kmbStops,
-    kmbRouteStops: indexes.kmbRouteStops,
     mtrRoutes: indexes.mtrRoutes,
     lrtRoutes: indexes.lrtRoutes,
-    stationToRouteIndex: Array.from(indexes.stationToRouteIndex.entries()),
-    routeStopSeqIndex: Array.from(indexes.routeStopSeqIndex.entries()),
-    stopRoutesIndex: Array.from(indexes.stopRoutesIndex.entries()),
-    routeVariantIndex: Array.from(indexes.routeVariantIndex.entries()),
+    dictionaries: {
+      co: co.values as string[],
+      route: route.values as string[],
+      bound: bound.values as string[],
+      serviceType: serviceType.values,
+      stopId: stopId.values as string[],
+      gtfsId: gtfsId.values as string[],
+      region: region.values as string[],
+      stopRouteRegion: stopRouteRegion.values as string[],
+      operators: operators.values,
+      routeGroupKey: routeGroupKey.values as string[],
+      jointVariantKey: jointVariantKey.values as string[],
+      jointGroupKey: jointGroupKey.values as string[],
+      siblingStopIds: siblingStopIds.values,
+    },
+    columns: {
+      co: co.column,
+      route: route.column,
+      bound: bound.column,
+      serviceType: serviceType.column,
+      stopId: stopId.column,
+      gtfsId: gtfsId.column,
+      region: region.column,
+      stopRouteRegion: stopRouteRegion.column,
+      operators: operators.column,
+      routeGroupKey: routeGroupKey.column,
+      jointVariantKey: jointVariantKey.column,
+      jointGroupKey: jointGroupKey.column,
+      siblingStopIds: siblingStopIds.column,
+      seq,
+      entryIndex,
+    },
+    routeVariantIndex: Array.from(indexes.routeVariantIndex.entries()).map(([key, entry]) => [
+      key,
+      ensureEntryIndex(entry),
+    ]),
     regionIndex: Array.from(indexes.regionIndex.entries()).map(([family, byGtfs]) => [
       family,
       Array.from(byGtfs.entries()),
@@ -1108,22 +1344,145 @@ export function serializeEtaDbIndexes(indexes: EtaDbIndexes): SerializedEtaDbInd
   }
 }
 
-export function deserializeEtaDbIndexes(serialized: SerializedEtaDbIndexes): EtaDbIndexes {
+function* deserializeEtaDbIndexesSteps(
+  serialized: SerializedEtaDbIndexes
+): Generator<void, EtaDbIndexes> {
+  if (serialized.version !== 2) {
+    throw new Error(`Unsupported ETA DB index format: ${String(serialized.version)}`)
+  }
+  const { dictionaries: dicts, columns } = serialized
+  const entries = serialized.kmbRouteListEntries
+  const operatorValues = dicts.operators.map((value) => JSON.parse(value) as string[])
+  const siblingValues = dicts.siblingStopIds.map((value) => JSON.parse(value) as string[])
+  const rowCount = columns.seq.length
+  const kmbRouteStops: KmbRouteStopLite[] = new Array(rowCount)
+  for (let i = 0; i < rowCount; i += 1) {
+    if ((i & 1023) === 1023) yield
+    kmbRouteStops[i] = {
+      co: dicts.co[columns.co[i]!]! as AppCompany,
+      route: dicts.route[columns.route[i]!]!,
+      bound: dicts.bound[columns.bound[i]!]!,
+      serviceType: String(dicts.serviceType[columns.serviceType[i]!] ?? ''),
+      seq: columns.seq[i]!,
+      stopId: dicts.stopId[columns.stopId[i]!]!,
+      gtfsId: dicts.gtfsId[columns.gtfsId[i]!]!,
+      region: dicts.region[columns.region[i]!]!,
+      operators: operatorValues[columns.operators[i]!]!,
+      routeGroupKey: dicts.routeGroupKey[columns.routeGroupKey[i]!]!,
+      jointVariantKey: dicts.jointVariantKey[columns.jointVariantKey[i]!]!,
+      jointGroupKey: dicts.jointGroupKey[columns.jointGroupKey[i]!]!,
+      siblingStopIds: siblingValues[columns.siblingStopIds[i]!]!,
+    }
+  }
+
+  yield
+  const routeVariantIndex = new Map<string, RouteListEntry>()
+  for (const [key, index] of serialized.routeVariantIndex) {
+    const entry = entries[index]
+    if (entry) routeVariantIndex.set(key, entry)
+  }
+  const routeStopSeqIndex = new Map<string, number>()
+  const stopRoutesIndex = new Map<string, StopRouteEntry[]>()
+  const stationToRouteIndex = new Map<string, BusRouteCandidate[]>()
+  const stationSeen = new Map<string, Set<string>>()
+  const variantKeyCache = new Map<string, string>()
+  for (let i = 0; i < rowCount; i += 1) {
+    if ((i & 511) === 511) yield
+    const row = kmbRouteStops[i]!
+    if (!row.stopId) continue
+    const seqKey = routeStopSeqKey({
+      co: row.co,
+      route: row.route,
+      bound: row.bound,
+      serviceType: row.serviceType,
+      stopId: row.stopId,
+      gtfsId: row.gtfsId,
+    })
+    if (!routeStopSeqIndex.has(seqKey)) {
+      routeStopSeqIndex.set(seqKey, row.seq - 1)
+    }
+    const cacheKey = `${row.co}|${row.route}|${row.bound}|${row.serviceType}|${row.gtfsId}`
+    let variantKey = variantKeyCache.get(cacheKey)
+    if (variantKey === undefined) {
+      variantKey = routeVariantKey(row)
+      variantKeyCache.set(cacheKey, variantKey)
+    }
+    const entry = entries[columns.entryIndex[i]!]!
+    let seen = stationSeen.get(row.stopId)
+    if (!seen) {
+      seen = new Set()
+      stationSeen.set(row.stopId, seen)
+    }
+    if (!seen.has(variantKey)) {
+      seen.add(variantKey)
+      let list = stationToRouteIndex.get(row.stopId)
+      if (!list) {
+        list = []
+        stationToRouteIndex.set(row.stopId, list)
+      }
+      list.push({ entry, co: row.co })
+    }
+    let routeList = stopRoutesIndex.get(row.stopId)
+    if (!routeList) {
+      routeList = []
+      stopRoutesIndex.set(row.stopId, routeList)
+    }
+    routeList.push({
+      stopId: row.stopId,
+      co: row.co,
+      route: row.route,
+      bound: row.bound,
+      serviceType: row.serviceType,
+      seq: row.seq - 1,
+      gtfsId: row.gtfsId,
+      region: dicts.stopRouteRegion[columns.stopRouteRegion[i]!]!,
+      operators: row.operators ?? [row.co],
+      routeGroupKey: row.routeGroupKey ?? '',
+      jointVariantKey: row.jointVariantKey ?? '',
+      jointGroupKey: row.jointGroupKey ?? '',
+      siblingStopIds: row.siblingStopIds ?? [],
+    })
+  }
+
   return {
-    kmbRouteListEntries: serialized.kmbRouteListEntries,
+    kmbRouteListEntries: entries,
     kmbStops: serialized.kmbStops,
-    kmbRouteStops: serialized.kmbRouteStops,
+    kmbRouteStops,
     mtrRoutes: serialized.mtrRoutes,
     lrtRoutes: serialized.lrtRoutes,
-    stationToRouteIndex: new Map(serialized.stationToRouteIndex),
-    routeStopSeqIndex: new Map(serialized.routeStopSeqIndex),
-    stopRoutesIndex: new Map(serialized.stopRoutesIndex),
-    routeVariantIndex: new Map(serialized.routeVariantIndex),
+    stationToRouteIndex,
+    routeStopSeqIndex,
+    stopRoutesIndex,
+    routeVariantIndex,
     regionIndex: new Map(
       (serialized.regionIndex ?? []).map(([family, byGtfs]) => [family, new Map(byGtfs)])
     ),
     regionByVariantKey: new Map(serialized.regionByVariantKey ?? []),
   }
+}
+
+export function deserializeEtaDbIndexes(serialized: SerializedEtaDbIndexes): EtaDbIndexes {
+  const steps = deserializeEtaDbIndexesSteps(serialized)
+  let result = steps.next()
+  while (!result.done) result = steps.next()
+  return result.value
+}
+
+export async function deserializeEtaDbIndexesAsync(
+  serialized: SerializedEtaDbIndexes
+): Promise<EtaDbIndexes> {
+  const steps = deserializeEtaDbIndexesSteps(serialized)
+  let sliceStart = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  let result = steps.next()
+  while (!result.done) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (now - sliceStart >= SLICE_BUDGET_MS) {
+      await yieldToMain()
+      sliceStart = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    }
+    result = steps.next()
+  }
+  return result.value
 }
 
 /**

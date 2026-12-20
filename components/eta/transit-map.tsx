@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 
 import * as React from 'react'
 import { useTheme } from 'next-themes'
+import type { Feature, FeatureCollection } from 'geojson'
 import type {
   GeoJSONSource,
   LayerSpecification,
@@ -70,7 +71,7 @@ export type TransitMapProps = {
    * covered part of the map so fitted content stays visible above it.
    */
   fitPadding?: number | { top: number; right: number; bottom: number; left: number }
-  /** Fly to this point when its identity changes (stop selection, follow mode). */
+  /** Pan and zoom to this point when its identity changes (stop selection, follow mode). */
   focusPoint?: { lat: number; lng: number; zoom?: number } | null
   ariaLabel?: string
 }
@@ -105,7 +106,7 @@ const STOPS_SOURCE = 'timoeta-stops'
 const USER_SOURCE = 'timoeta-user'
 const ARROW_IMAGE_ID = 'timoeta-route-arrow'
 
-function stopFeature(marker: MapMarker): GeoJSON.Feature {
+function stopFeature(marker: MapMarker): Feature {
   return {
     type: 'Feature',
     geometry: { type: 'Point', coordinates: [marker.lng, marker.lat] },
@@ -118,7 +119,7 @@ function stopFeature(marker: MapMarker): GeoJSON.Feature {
   }
 }
 
-function routeFeature(line: MapPolyline): GeoJSON.Feature | null {
+function routeFeature(line: MapPolyline): Feature | null {
   if (line.path.length < 2) return null
   return {
     type: 'Feature',
@@ -133,9 +134,9 @@ function routeFeature(line: MapPolyline): GeoJSON.Feature | null {
   }
 }
 
-function userFeatures(user: MapUserLocation | null): GeoJSON.Feature[] {
+function userFeatures(user: MapUserLocation | null): Feature[] {
   if (!user) return []
-  const features: GeoJSON.Feature[] = [
+  const features: Feature[] = [
     {
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [user.lng, user.lat] },
@@ -191,13 +192,17 @@ function ensureArrowImage(map: MapLibreMap, theme: MapTheme): void {
   if (pixels) map.addImage(ARROW_IMAGE_ID, pixels, { pixelRatio: 2 })
 }
 
-function setGeojsonSource(map: MapLibreMap, id: string, features: GeoJSON.Feature[]): void {
+function setGeojsonSource(map: MapLibreMap, id: string, features: Feature[]): void {
   const source = map.getSource(id)
   if (!source || source.type !== 'geojson') return
   ;(source as GeoJSONSource).setData({
     type: 'FeatureCollection',
     features,
   })
+}
+
+function syncMarkers(map: MapLibreMap, markers: MapMarker[]): void {
+  setGeojsonSource(map, STOPS_SOURCE, markers.map(stopFeature))
 }
 
 function syncOverlayData(
@@ -208,7 +213,7 @@ function syncOverlayData(
     userLocation: MapUserLocation | null
   }
 ): void {
-  setGeojsonSource(map, STOPS_SOURCE, data.markers.map(stopFeature))
+  syncMarkers(map, data.markers)
   setGeojsonSource(
     map,
     ROUTE_SOURCE,
@@ -232,7 +237,7 @@ function ensureOverlayLayers(map: MapLibreMap, theme: MapTheme): void {
   for (const id of [ROUTE_SOURCE, STOPS_SOURCE, USER_SOURCE]) {
     if (map.getSource(id)) map.removeSource(id)
   }
-  const emptyCollection: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+  const emptyCollection: FeatureCollection = { type: 'FeatureCollection', features: [] }
   map.addSource(ROUTE_SOURCE, { type: 'geojson', data: emptyCollection })
   map.addSource(STOPS_SOURCE, { type: 'geojson', data: emptyCollection })
   map.addSource(USER_SOURCE, { type: 'geojson', data: emptyCollection })
@@ -476,6 +481,9 @@ export function TransitMap({
         // Wheel hijacks page scroll while the cursor sits over the map card;
         // it is re-enabled by an explicit pointer interaction inside the map.
         scrollZoom: false,
+        // Selected-marker changes are instantaneous; label collisions do not
+        // need a 300 ms fade that keeps the map repainting.
+        fadeDuration: 0,
         // CJK codepoints rasterize locally from system fonts instead of
         // fetching CJK glyph ranges; only the small mirrored Latin/symbol
         // ranges in public/map/fonts are ever requested.
@@ -545,14 +553,33 @@ export function TransitMap({
       setMapReady(false)
     }
     // The map mounts once; style/theme changes go through setStyle below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [])
 
   React.useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
-    syncOverlayData(map, dataRef.current)
-  }, [markers, polylines, userLocation, mapReady])
+    syncMarkers(map, markers)
+  }, [markers, mapReady])
+
+  React.useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    setGeojsonSource(
+      map,
+      ROUTE_SOURCE,
+      polylines.flatMap((line) => {
+        const feature = routeFeature(line)
+        return feature ? [feature] : []
+      })
+    )
+  }, [polylines, mapReady])
+
+  React.useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    setGeojsonSource(map, USER_SOURCE, userFeatures(userLocation ?? null))
+  }, [userLocation, mapReady])
 
   React.useEffect(() => {
     const map = mapRef.current
@@ -591,7 +618,16 @@ export function TransitMap({
         hasPoints = true
       }
     }
-    if (hasPoints) map.fitBounds(bounds, { padding: fitPaddingOptions, maxZoom: 14.5 })
+    // The focus flyTo below transitions the camera to fitPaddingOptions and
+    // MapLibre keeps that padding afterwards. Without absolutePadding,
+    // fitBounds would add its padding on top of the map's current padding.
+    if (hasPoints) {
+      map.fitBounds(bounds, {
+        padding: fitPaddingOptions,
+        absolutePadding: true,
+        maxZoom: 14.5,
+      })
+    }
   }, [fitKey, fitPaddingKey, fitPaddingOptions, mapReady, markers, polylines])
 
   React.useEffect(() => {
@@ -604,6 +640,11 @@ export function TransitMap({
     const last = lastFocusRef.current
     if (last && samePosition(last, focusPoint) && last.zoom === focusPoint.zoom) return
     lastFocusRef.current = focusPoint
+    // The card expansion already owns the frame budget. Start the camera
+    // pan and zoom once the card has settled so the two animations do not
+    // compete for the same frames.
+    // flyTo interpolates from the current padding to this target and keeps
+    // the target afterwards, so repeated focus flights do not accumulate it.
     map.flyTo({
       center: [focusPoint.lng, focusPoint.lat],
       zoom: focusPoint.zoom ?? map.getZoom(),

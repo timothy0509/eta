@@ -120,7 +120,7 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
             <div
               className={cn(
                 'ui-expand-panel grid motion-reduce:transition-none',
-                showSubtitle ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                showSubtitle ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
               )}
               aria-hidden={!showSubtitle}
             >
@@ -350,6 +350,7 @@ export const LrtResults = React.memo(function LrtResults({
 
   // A stale key would keep a same-named route expanded in the wrong station.
   React.useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect
     setExpandedKey(null)
   }, [stationId, title])
 

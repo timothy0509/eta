@@ -51,6 +51,44 @@ type Props = {
   preferredStopCompany?: StopOrderCompany | null
 }
 
+type StopComputedCacheEntry = {
+  stops: KmbStopSearchItem[]
+  lang: UiLanguage
+  searchIndex?: StopSearchIndex
+  stopRoutesById?: Map<string, Array<{ co: string }>>
+  stopCompaniesById?: Map<string, ReadonlyArray<string>>
+  docs: StopComputed[]
+}
+
+const stopComputedCache = new WeakMap<KmbStopSearchItem[], StopComputedCacheEntry[]>()
+const stopByIdCache = new WeakMap<KmbStopSearchItem[], Map<string, KmbStopSearchItem>>()
+const defaultGroupsCache = new WeakMap<StopComputed[], Map<string, StopGroup[]>>()
+
+function getStopByIdCached(stops: KmbStopSearchItem[]): Map<string, KmbStopSearchItem> {
+  const cached = stopByIdCache.get(stops)
+  if (cached) return cached
+  const map = new Map(stops.map((stop) => [stop.stopId, stop]))
+  stopByIdCache.set(stops, map)
+  return map
+}
+
+function getDefaultGroupsCached(
+  docs: StopComputed[],
+  preferred: string | null | undefined
+): StopGroup[] {
+  let byPreference = defaultGroupsCache.get(docs)
+  if (!byPreference) {
+    byPreference = new Map()
+    defaultGroupsCache.set(docs, byPreference)
+  }
+  const key = String(preferred ?? '')
+  const cached = byPreference.get(key)
+  if (cached) return cached
+  const groups = searchStopGroups(docs, null, '', preferred)
+  byPreference.set(key, groups)
+  return groups
+}
+
 type StopComputed = StopSearchDoc
 
 // --- Utility functions for stop name/code parsing ---
@@ -108,6 +146,9 @@ export function StopSearch({
   preferredStopCompany = null,
 }: Props & { searchIndex?: StopSearchIndex }) {
   const [open, setOpen] = React.useState(false)
+  const handleOpenChange = React.useCallback((next: boolean) => {
+    setOpen(next)
+  }, [])
   const [query, setQuery] = React.useState('')
   const listId = React.useId()
   const { t } = useTranslations(lang)
@@ -123,9 +164,7 @@ export function StopSearch({
   // Track if popover is open for performance optimization
   const isOpen = open
 
-  const stopById = React.useMemo(() => {
-    return new Map(stops.map((stop) => [stop.stopId, stop]))
-  }, [stops])
+  const stopById = React.useMemo(() => getStopByIdCached(stops), [stops])
 
   // Find selected stop(s) for display in the button
   const selectedLabel = React.useMemo(() => {
@@ -175,10 +214,21 @@ export function StopSearch({
   }, [value, stopById, lang, t])
 
   const stopComputed = React.useMemo<StopComputed[]>(() => {
+    const cachedEntries = stopComputedCache.get(stops)
+    const cached = cachedEntries?.find(
+      (entry) =>
+        entry.lang === lang &&
+        entry.searchIndex === searchIndex &&
+        entry.stopRoutesById ===
+          (stopRoutesById as Map<string, Array<{ co: string }>> | undefined) &&
+        entry.stopCompaniesById ===
+          (stopCompaniesById as Map<string, ReadonlyArray<string>> | undefined)
+    )
+    if (cached) return cached.docs
     // The pane pre-parses every stop once when the language-specific index
     // is built. Fall back to the local parse only when the pane did not
     // hand one down (tests, other callers).
-    return stops.map((stop) => {
+    const docs = stops.map((stop) => {
       // The route-badge fallback is lossy for joint routes: badges keep only
       // the primary operator. KmbPane always passes stopCompaniesById, which
       // is built from each route-stop row's own company.
@@ -218,6 +268,17 @@ export function StopSearch({
         stop,
       }
     })
+    const nextEntries = cachedEntries ?? []
+    nextEntries.push({
+      stops,
+      lang,
+      searchIndex,
+      stopRoutesById: stopRoutesById as Map<string, Array<{ co: string }>> | undefined,
+      stopCompaniesById: stopCompaniesById as Map<string, ReadonlyArray<string>> | undefined,
+      docs,
+    })
+    stopComputedCache.set(stops, nextEntries)
+    return docs
   }, [stops, lang, searchIndex, stopCompaniesById, stopRoutesById])
 
   // The ranking pipeline lives in `stop-search-pipeline` and runs in a
@@ -231,7 +292,7 @@ export function StopSearch({
   // same prefix-only rows the old code showed while Fuse loaded). The
   // worker's full results land in state and take over once live.
   const defaultGroups = React.useMemo(
-    () => searchStopGroups(stopComputed, null, '', preferredStopCompany),
+    () => getDefaultGroupsCached(stopComputed, preferredStopCompany),
     [stopComputed, preferredStopCompany]
   )
   const interimGroups = React.useMemo(
@@ -248,16 +309,12 @@ export function StopSearch({
     groups: StopGroup[]
   } | null>(null)
   const workerRef = React.useRef<Worker | null>(null)
-  const [workerFailed, setWorkerFailed] = React.useState(false)
+  const [failedWorker, setFailedWorker] = React.useState<Worker | null>(null)
   const workerSessionRef = React.useRef(0)
   const queryIdRef = React.useRef(0)
   const fallbackSessionRef = React.useRef<Promise<StopSearchSession> | null>(null)
   // Docs captured at send time, for tagging the matching response.
   const sendDocsRef = React.useRef<StopComputed[]>(stopComputed)
-  // Docs the worker session was last built from. Compared by identity so
-  // reopening with unchanged docs reuses the warm index.
-  const initDocsRef = React.useRef<StopComputed[] | null>(null)
-
   // A response is live when it answers the current query over the current
   // docs. Docs identity is render-safe; the session counter stays inside
   // effects and handlers for worker bookkeeping.
@@ -275,14 +332,16 @@ export function StopSearch({
   else groupedResults = liveResolved?.groups ?? interimGroups ?? []
   const showPending = isOpen && debouncedQuery.trim().length > 0 && liveResolved === null
 
+  // Create the worker per docs snapshot and initialize it in the same
+  // effect. In StrictMode the first worker is disposed and recreated; tying
+  // init to creation guarantees the live worker is always warmed with docs,
+  // so searches never sit in the pending dim state.
   React.useEffect(() => {
     if (typeof Worker === 'undefined') return
     let worker: Worker | null = null
     try {
       worker = new Worker(new URL('../../lib/eta/stop-search.worker', import.meta.url))
     } catch {
-      // No worker: the search effect below already falls back to the
-      // main-thread session when workerRef is null.
       workerRef.current = null
       return
     }
@@ -305,34 +364,21 @@ export function StopSearch({
       }
       if (workerRef.current === worker) workerRef.current = null
       workerSessionRef.current += 1
-      setWorkerFailed(true)
+      setFailedWorker(worker)
     }
+    workerSessionRef.current += 1
+    fallbackSessionRef.current = null
+    worker.postMessage({
+      type: 'init',
+      session: workerSessionRef.current,
+      docs: stopComputed,
+    })
     const active = worker
     return () => {
       active.terminate()
       if (workerRef.current === active) workerRef.current = null
     }
-  }, [])
-
-  // Build the search session lazily on first open and rebuild it when the
-  // docs change while open, matching the old Fuse lifecycle (never built
-  // until the popover opens). The worker builds off-thread; the fallback
-  // session is rebuilt lazily on the next search instead.
-  React.useEffect(() => {
-    if (!isOpen) return
-    if (initDocsRef.current === stopComputed) return
-    initDocsRef.current = stopComputed
-    workerSessionRef.current += 1
-    fallbackSessionRef.current = null
-    const worker = workerRef.current
-    if (worker) {
-      worker.postMessage({
-        type: 'init',
-        session: workerSessionRef.current,
-        docs: stopComputed,
-      })
-    }
-  }, [stopComputed, isOpen])
+  }, [stopComputed])
 
   // Ask the worker (or the fallback) for full results. Render already
   // shows the interim rows, so this effect only sends and never sets
@@ -347,11 +393,26 @@ export function StopSearch({
     sendDocsRef.current = stopComputed
 
     const preferredCompany = preferredStopCompany ?? null
-    const worker = workerFailed ? null : workerRef.current
+    const docs = stopComputed
+    let cancelled = false
+    const answer = (groups: StopGroup[]): void => {
+      if (cancelled || session !== workerSessionRef.current || id !== queryIdRef.current) return
+      setResolved({ query, preferredCompany, docs, groups })
+    }
+    const worker =
+      workerRef.current && workerRef.current !== failedWorker ? workerRef.current : null
     if (worker) {
       try {
         worker.postMessage({ type: 'search', session, id, query, preferredCompany })
-        return
+        // Watchdog: if the worker is wedged (for example a failed handshake),
+        // clear the pending dim state with prefix-only results.
+        const watchdog = window.setTimeout(() => {
+          answer(searchStopGroups(docs, null, query, preferredCompany))
+        }, 1200)
+        return () => {
+          cancelled = true
+          window.clearTimeout(watchdog)
+        }
       } catch {
         // Posting failed: drop the dead worker and fall through to the
         // main-thread session with the same session id.
@@ -362,12 +423,6 @@ export function StopSearch({
     if (!fallbackSessionRef.current) {
       fallbackSessionRef.current = createStopSearchSession(stopComputed)
     }
-    const docs = stopComputed
-    let cancelled = false
-    const answer = (groups: StopGroup[]): void => {
-      if (cancelled || session !== workerSessionRef.current || id !== queryIdRef.current) return
-      setResolved({ query, preferredCompany, docs, groups })
-    }
     void fallbackSessionRef.current.then(
       (fallback) => answer(fallback.search(query, preferredCompany)),
       // Fuse chunk failed to load: prefix-only results, like the old
@@ -377,7 +432,7 @@ export function StopSearch({
     return () => {
       cancelled = true
     }
-  }, [isOpen, debouncedQuery, stopComputed, preferredStopCompany, workerFailed])
+  }, [isOpen, debouncedQuery, stopComputed, preferredStopCompany, failedWorker])
 
   const trimmedQuery = query.trim()
   const canSearchContains = trimmedQuery.length >= 3
@@ -389,15 +444,15 @@ export function StopSearch({
       } else {
         onSelectStops(group.stops)
       }
-      setOpen(false)
+      handleOpenChange(false)
     },
-    [onSelectStop, onSelectStops]
+    [handleOpenChange, onSelectStop, onSelectStops]
   )
 
   return (
     <StationSearchCombobox
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={handleOpenChange}
       listId={listId}
       triggerLabel={selectedLabel}
       triggerPlaceholder={t('common.searchStopTrigger')}
@@ -415,7 +470,7 @@ export function StopSearch({
           value={`contains:${trimmedQuery}`}
           onSelect={() => {
             onSelectContains(trimmedQuery)
-            setOpen(false)
+            handleOpenChange(false)
           }}
           className="m3-body-md hover:bg-surface-container-high data-[selected=true]:bg-primary-container/20 mx-2 flex items-start gap-3 rounded-2xl px-3 py-3"
         >

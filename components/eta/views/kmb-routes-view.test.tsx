@@ -25,6 +25,7 @@ vi.mock('@/lib/eta/client', async (importOriginal) => {
 
 vi.mock('@/lib/eta/direct/eta-db', () => ({
   getEtaDbIndexes: vi.fn(async () => ({ routeVariantIndex: new Map() })),
+  getEtaDbHolidays: vi.fn(async () => []),
 }))
 
 vi.mock('@/lib/eta/fares/use-fare-index', () => ({

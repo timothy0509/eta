@@ -1,7 +1,8 @@
 import type { Company, RouteListEntry } from 'hk-bus-eta'
 
 import type { KmbRouteStopLite } from '@/lib/eta/client'
-import { isKmbFamily, resolveAppCompany } from '@/lib/eta/companies'
+import { resolveAppCompany } from '@/lib/eta/companies'
+import { resolveEntryFareArray } from '@/lib/eta/fare-day'
 import { findRouteEntryByFamily, normalizeGtfsId, routeVariantKey } from '@/lib/eta/eta-db-index'
 import { kmbDailyCacheControlHeader, secondsUntilNextKmbDailyUpdate } from '@/lib/eta/kmb-cache'
 
@@ -240,6 +241,10 @@ export function getStopToTerminusFare(params: {
   etaDestCandidates?: string[]
   byVariantStops: KmbVariantStopsIndex
   routeVariantIndex: Map<string, RouteListEntry>
+  /** Date used to pick holiday fares on Sundays/public holidays. */
+  date?: Date
+  /** Public holidays as YYYY-MM-DD or YYYYMMDD. */
+  holidays?: readonly string[]
 }): KmbFareInfo | null {
   const routeName = normalizeRouteName(params.route)
   const stop = String(params.stopId ?? '').trim()
@@ -358,17 +363,11 @@ export function getStopToTerminusFare(params: {
 
   // fares array is 0-indexed, so subtract 1 from the 1-indexed sequence
   const fareIndex = onSeq - 1
-  const fareTable =
-    entry.fares && typeof entry.fares === 'object' && !Array.isArray(entry.fares)
-      ? (entry.fares as Record<string, string[] | undefined>)
-      : null
-  const fares = Array.isArray(entry.fares)
-    ? entry.fares
-    : fareTable
-      ? (fareTable[resolvedCo] ??
-        fareTable[resolvedCo.toLowerCase()] ??
-        (isKmbFamily(resolvedCo) ? fareTable.kmb : undefined))
-      : undefined
+  const fares = resolveEntryFareArray(entry, resolvedCo, {
+    date: params.date,
+    holidays: params.holidays,
+    entries: params.routeVariantIndex,
+  })
 
   if (!fares || fareIndex < 0 || fareIndex >= fares.length) return null
 

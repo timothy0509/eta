@@ -1,22 +1,19 @@
-import { isKmbFamily } from '@/lib/eta/companies'
+import { resolveEntryFareArray, type FareDayOptions } from '@/lib/eta/fare-day'
 
 /**
  * Fare table for one route variant, keyed by 1-indexed stop sequence.
  * hk-bus-eta stores fares as "fare from this stop to the terminus", so the
- * values only go down along the route. Stops without a usable fare are
+ * values only go down along the route. On Sundays and public holidays the
+ * holiday table wins when the entry has one. Stops without a usable fare are
  * simply absent from the map.
  */
-export function getFaresBySeq(entry: { fares: unknown }, co: string): Record<number, number> {
-  const fareTable =
-    entry.fares && typeof entry.fares === 'object' && !Array.isArray(entry.fares)
-      ? (entry.fares as Record<string, string[] | undefined>)
-      : null
-  const raw: unknown = Array.isArray(entry.fares)
-    ? entry.fares
-    : fareTable
-      ? (fareTable[co] ?? (isKmbFamily(co) ? fareTable.kmb : undefined))
-      : undefined
-  if (!Array.isArray(raw)) return {}
+export function getFaresBySeq(
+  entry: Parameters<typeof resolveEntryFareArray>[0],
+  co: string,
+  options?: FareDayOptions
+): Record<number, number> {
+  const raw = resolveEntryFareArray(entry, co, options)
+  if (!raw) return {}
 
   const bySeq: Record<number, number> = {}
   raw.forEach((fareValue, idx) => {

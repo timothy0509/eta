@@ -220,6 +220,12 @@ export async function getEtaDbCached(): Promise<EtaDb> {
   return record.db
 }
 
+/** Public holidays from the hk-bus-eta snapshot (YYYYMMDD strings). */
+export async function getEtaDbHolidays(): Promise<string[]> {
+  const db = await getEtaDbCached()
+  return Array.isArray(db.holidays) ? db.holidays.map((holiday) => String(holiday)) : []
+}
+
 export async function getEtaDbMd5Cached(): Promise<string> {
   const memory = etaDbMd5Cache.get(ETA_DB_MD5_KEY)
   if (memory) return memory

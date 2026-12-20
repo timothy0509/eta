@@ -12,6 +12,7 @@ import type { KmbRouteStopLite } from '@/lib/eta/client'
 import {
   fetchKmbEtasForStop,
   findKmbRouteInfo,
+  getEtaDbHolidays,
   getEtaDbIndexes,
   listKmbRouteStops,
   listKmbRoutes,
@@ -524,7 +525,11 @@ export async function fetchKmbStopEtas(
 
   if (options?.includeFares) {
     faresByVariantKey = {}
-    const { routeVariantIndex } = await getEtaDbIndexes()
+    const [{ routeVariantIndex }, holidays] = await Promise.all([
+      getEtaDbIndexes(),
+      getEtaDbHolidays(),
+    ])
+    const fareDate = new Date()
 
     // Collect unique fare variants to avoid duplicate lookups
     const fareVariants = new Map<
@@ -581,6 +586,8 @@ export async function fetchKmbStopEtas(
         etaDestCandidates: variant.destCandidates,
         byVariantStops,
         routeVariantIndex,
+        date: fareDate,
+        holidays,
       })
       return { vKey, fare }
     })
@@ -622,7 +629,7 @@ export type KmbFaresResponse = {
 }
 
 export async function fetchKmbFares(variants: KmbFareVariant[]): Promise<KmbFaresResponse> {
-  const [byVariantStops, { routeVariantIndex }] = await Promise.all([
+  const [byVariantStops, { routeVariantIndex }, holidays] = await Promise.all([
     getCachedKmbVariantStops(async () => {
       const routeStops = await listKmbRouteStops()
       const lite: KmbRouteStopLite[] = routeStops
@@ -645,7 +652,9 @@ export async function fetchKmbFares(variants: KmbFareVariant[]): Promise<KmbFare
       return lite
     }),
     getEtaDbIndexes(),
+    getEtaDbHolidays(),
   ])
+  const fareDate = new Date()
 
   // Deduplicate by display key: joint rows share the joint scope under
   // the grouping operator, so the stored key must match the grouped row.
@@ -678,6 +687,8 @@ export async function fetchKmbFares(variants: KmbFareVariant[]): Promise<KmbFare
       etaDestCandidates: v.destCandidates ?? [],
       byVariantStops,
       routeVariantIndex,
+      date: fareDate,
+      holidays,
     })
     return { vKey, fare }
   })

@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 
 import * as React from 'react'
 import { useTheme } from 'next-themes'
+import type { Feature, FeatureCollection } from 'geojson'
 import type {
   GeoJSONSource,
   LayerSpecification,
@@ -105,7 +106,7 @@ const STOPS_SOURCE = 'timoeta-stops'
 const USER_SOURCE = 'timoeta-user'
 const ARROW_IMAGE_ID = 'timoeta-route-arrow'
 
-function stopFeature(marker: MapMarker): GeoJSON.Feature {
+function stopFeature(marker: MapMarker): Feature {
   return {
     type: 'Feature',
     geometry: { type: 'Point', coordinates: [marker.lng, marker.lat] },
@@ -118,7 +119,7 @@ function stopFeature(marker: MapMarker): GeoJSON.Feature {
   }
 }
 
-function routeFeature(line: MapPolyline): GeoJSON.Feature | null {
+function routeFeature(line: MapPolyline): Feature | null {
   if (line.path.length < 2) return null
   return {
     type: 'Feature',
@@ -133,9 +134,9 @@ function routeFeature(line: MapPolyline): GeoJSON.Feature | null {
   }
 }
 
-function userFeatures(user: MapUserLocation | null): GeoJSON.Feature[] {
+function userFeatures(user: MapUserLocation | null): Feature[] {
   if (!user) return []
-  const features: GeoJSON.Feature[] = [
+  const features: Feature[] = [
     {
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [user.lng, user.lat] },
@@ -191,7 +192,7 @@ function ensureArrowImage(map: MapLibreMap, theme: MapTheme): void {
   if (pixels) map.addImage(ARROW_IMAGE_ID, pixels, { pixelRatio: 2 })
 }
 
-function setGeojsonSource(map: MapLibreMap, id: string, features: GeoJSON.Feature[]): void {
+function setGeojsonSource(map: MapLibreMap, id: string, features: Feature[]): void {
   const source = map.getSource(id)
   if (!source || source.type !== 'geojson') return
   ;(source as GeoJSONSource).setData({
@@ -236,7 +237,7 @@ function ensureOverlayLayers(map: MapLibreMap, theme: MapTheme): void {
   for (const id of [ROUTE_SOURCE, STOPS_SOURCE, USER_SOURCE]) {
     if (map.getSource(id)) map.removeSource(id)
   }
-  const emptyCollection: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+  const emptyCollection: FeatureCollection = { type: 'FeatureCollection', features: [] }
   map.addSource(ROUTE_SOURCE, { type: 'geojson', data: emptyCollection })
   map.addSource(STOPS_SOURCE, { type: 'geojson', data: emptyCollection })
   map.addSource(USER_SOURCE, { type: 'geojson', data: emptyCollection })
@@ -552,7 +553,7 @@ export function TransitMap({
       setMapReady(false)
     }
     // The map mounts once; style/theme changes go through setStyle below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [])
 
   React.useEffect(() => {

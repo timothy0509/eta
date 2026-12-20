@@ -250,7 +250,7 @@ const createNavSlice: StateCreator<AppState, [], [], NavSlice> = (set) => ({
 
 const createPrefsSlice: StateCreator<AppState, [], [], PrefsSlice> = (set) => ({
   lang: 'tc',
-  autoRefreshSeconds: 15,
+  autoRefreshSeconds: 60,
   nearbyRadiusKm: NEARBY_RADIUS_DEFAULT_KM,
   timetableDetail: TIMETABLE_DETAIL_DEFAULT,
   jointRouteInfoOperator: 'kmb',
@@ -272,7 +272,7 @@ const createPrefsSlice: StateCreator<AppState, [], [], PrefsSlice> = (set) => ({
   resetPrefs: () =>
     set({
       lang: 'tc',
-      autoRefreshSeconds: 15,
+      autoRefreshSeconds: 60,
       nearbyRadiusKm: NEARBY_RADIUS_DEFAULT_KM,
       timetableDetail: TIMETABLE_DETAIL_DEFAULT,
       jointRouteInfoOperator: 'kmb',
@@ -442,7 +442,7 @@ export function migratePersistedState(persistedState: unknown) {
     mode: state?.mode ?? 'kmb',
     subView: state?.subView ?? 'stops',
     lang: state?.lang ?? 'tc',
-    autoRefreshSeconds: state?.autoRefreshSeconds ?? 15,
+    autoRefreshSeconds: state?.autoRefreshSeconds ?? 60,
     nearbyRadiusKm:
       typeof state?.nearbyRadiusKm === 'number'
         ? clampNearbyRadiusKm(state.nearbyRadiusKm)

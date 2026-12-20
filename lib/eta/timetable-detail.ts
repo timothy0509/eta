@@ -2,7 +2,7 @@ import type { HeadwayWindow } from '@/lib/eta/headway/types'
 
 export const TIMETABLE_DETAIL_MIN = 1
 export const TIMETABLE_DETAIL_MAX = 5
-export const TIMETABLE_DETAIL_DEFAULT = 5
+export const TIMETABLE_DETAIL_DEFAULT = 3
 
 /** Clamp a stored detail level into the 1-5 slider band. */
 export function clampTimetableDetail(value: unknown): number {

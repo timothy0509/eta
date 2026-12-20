@@ -58,7 +58,7 @@ describe('SettingsView', () => {
     mockMatchMedia(false)
     useAppStore.setState({
       lang: 'en',
-      autoRefreshSeconds: 15,
+      autoRefreshSeconds: 60,
       nearbyRadiusKm: 2,
       preferredStopCompany: 'kmb',
       favorites: [],

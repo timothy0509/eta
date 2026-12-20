@@ -111,6 +111,26 @@ const TransitMap = dynamic(
   }
 )
 
+// Desktop overlay panel geometry. These constants drive both the panel's
+// inline position and the map padding so the two stay in sync.
+const DESKTOP_PANEL_LEFT_PX = 16
+const DESKTOP_PANEL_WIDTH_PX = 400
+const DESKTOP_PANEL_STYLE = {
+  left: DESKTOP_PANEL_LEFT_PX,
+  width: DESKTOP_PANEL_WIDTH_PX,
+} satisfies React.CSSProperties
+const DESKTOP_MAP_EDGE_PADDING_PX = 48
+// The 48px edge margin is applied on both sides. MapLibre positions the
+// apparent center halfway between the padding edges, so making the left
+// padding 416 + 48 against a 48px right padding puts the center at the
+// midpoint of the map area right of the panel.
+const DESKTOP_MAP_FIT_PADDING = {
+  top: DESKTOP_MAP_EDGE_PADDING_PX,
+  right: DESKTOP_MAP_EDGE_PADDING_PX,
+  bottom: DESKTOP_MAP_EDGE_PADDING_PX,
+  left: DESKTOP_PANEL_LEFT_PX + DESKTOP_PANEL_WIDTH_PX + DESKTOP_MAP_EDGE_PADDING_PX,
+}
+
 type RouteVariant = {
   key: string
   co: string
@@ -2170,6 +2190,7 @@ export function KmbRoutesView({
           polylines={isRouteSelected ? mapPolylines : []}
           zoom={isRouteSelected ? 13 : 11}
           fitKey={currentVariant?.key ?? null}
+          fitPadding={DESKTOP_MAP_FIT_PADDING}
           focusPoint={focusPoint}
           onMarkerClick={handleMapStopClick}
           ariaLabel={t('common.mapInteractive')}
@@ -2177,7 +2198,11 @@ export function KmbRoutesView({
         />
       </div>
 
-      <div className="absolute top-4 bottom-4 left-4 z-10 w-[400px] max-w-[calc(100%-2rem)]">
+      <div
+        data-testid="kmb-desktop-panel"
+        className="absolute top-4 bottom-4 z-10 max-w-[calc(100%-2rem)]"
+        style={DESKTOP_PANEL_STYLE}
+      >
         <div className="card-m3 flex h-full flex-col overflow-hidden shadow-xl">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
             {!isRouteSelected ? (

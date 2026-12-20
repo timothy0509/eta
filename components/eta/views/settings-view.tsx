@@ -741,7 +741,7 @@ export function SettingsView({ lang }: Props) {
                 inert={!expanded}
                 className={cn(
                   'ui-expand-panel grid motion-reduce:transition-none',
-                  expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                  expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
                 )}
               >
                 <div className="min-h-0 overflow-hidden">

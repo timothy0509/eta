@@ -11,6 +11,7 @@ import { ResultsHeader } from '@/components/eta/results-header'
 import type { ScheduledFallback } from '@/lib/eta/headway/types'
 import { useHeadwaySchedules } from '@/lib/eta/headway/use-headway-schedule'
 import { RouteDepartureRow, type StopChips } from '@/components/eta/results-kmb'
+import { ExpandedRowProvider } from '@/components/eta/expanded-row-context'
 import { Button } from '@/components/ui/button'
 import {
   fetchKmbRouteInfo,
@@ -116,10 +117,7 @@ function GroupMemberSection({
   const [fares, setFares] = React.useState<FaresByVariantKey>({})
   const [loading, setLoading] = React.useState(stopIds.length > 0)
   const [error, setError] = React.useState<string | null>(null)
-  const [expandedKey, setExpandedKey] = React.useState<string | null>(null)
-  const onToggleExpand = React.useCallback((key: string) => {
-    setExpandedKey((prev) => (prev === key ? null : key))
-  }, [])
+
   const [retrySeq, setRetrySeq] = React.useState(0)
   const fetchedInfoKeys = React.useRef(new Set<string>())
 
@@ -308,37 +306,37 @@ function GroupMemberSection({
       ) : sortedGroups.length === 0 ? (
         <EmptyState title={t('common.noScheduledBuses')} className="py-2" />
       ) : (
-        <div className="space-y-2">
-          {error ? (
-            <p className="text-error m3-body-md" aria-live="polite">
-              {error}
-            </p>
-          ) : null}
-          {sortedGroups.map((group) => {
-            const stopId = group.items[0]?.stop ? String(group.items[0].stop).trim() : null
-            const chips =
-              (stopId ? chipsByStopId.get(stopId) : undefined) ??
-              buildStopChips(stopId ?? '', undefined, lang)
-            return (
-              <RouteDepartureRow
-                key={group.key}
-                variantKey={group.key}
-                baseKey={group.baseKey}
-                items={group.items}
-                hasEta={group.hasEta}
-                hasFare={group.hasFare}
-                isArrivingLeg={group.isArrivingLeg}
-                routeInfos={routeInfos}
-                faresByVariantKey={fares}
-                lang={lang}
-                stopChips={chips}
-                expanded={expandedKey === group.key}
-                onToggleExpand={onToggleExpand}
-                scheduled={scheduledByBaseKey[group.baseKey] ?? null}
-              />
-            )
-          })}
-        </div>
+        <ExpandedRowProvider>
+          <div className="space-y-2">
+            {error ? (
+              <p className="text-error m3-body-md" aria-live="polite">
+                {error}
+              </p>
+            ) : null}
+            {sortedGroups.map((group) => {
+              const stopId = group.items[0]?.stop ? String(group.items[0].stop).trim() : null
+              const chips =
+                (stopId ? chipsByStopId.get(stopId) : undefined) ??
+                buildStopChips(stopId ?? '', undefined, lang)
+              return (
+                <RouteDepartureRow
+                  key={group.key}
+                  variantKey={group.key}
+                  baseKey={group.baseKey}
+                  items={group.items}
+                  hasEta={group.hasEta}
+                  hasFare={group.hasFare}
+                  isArrivingLeg={group.isArrivingLeg}
+                  routeInfos={routeInfos}
+                  faresByVariantKey={fares}
+                  lang={lang}
+                  stopChips={chips}
+                  scheduled={scheduledByBaseKey[group.baseKey] ?? null}
+                />
+              )
+            })}
+          </div>
+        </ExpandedRowProvider>
       )}
     </section>
   )

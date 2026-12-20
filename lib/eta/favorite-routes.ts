@@ -12,9 +12,37 @@ type StopRouteRow = {
   co?: string | null
 }
 
+const LEGACY_ROUTE_COUNT_SUFFIX = /\s+\u00b7\s+\d+\s+(?:route|routes|條路線|条路线)$/
+
+/**
+ * Strip the route suffix older saves appended to stop titles. Filtered saves
+ * built the suffix from the entry count or route text, so only those known
+ * forms are removed.
+ */
+export function stripLegacyFavoriteTitleSuffix(item: FavoritesItem): string {
+  if (item.mode !== 'kmb') return item.title
+  if ('type' in item && item.type === 'route') return item.title
+  if ('query' in item) return item.title
+
+  const entries = 'entries' in item ? (item.entries ?? []) : []
+  if (entries.length > 0) {
+    return item.title.replace(LEGACY_ROUTE_COUNT_SUFFIX, '')
+  }
+
+  const route = item.route?.trim()
+  if (route) {
+    const suffix = ` \u00b7 ${route}`
+    if (item.title.endsWith(suffix)) return item.title.slice(0, -suffix.length)
+  }
+
+  return item.title
+}
+
 /**
  * Route badges selected by a saved stop's route filter, or null when the stop
- * has no filter. Saved routes and non-bus items never carry a stop filter.
+ * has no filter. Saved routes and non-bus items never carry a stop filter. A
+ * contains query can still show its filter routes, but has no serving-stop
+ * fallback.
  */
 export function getFavoriteFilterRoutes(item: FavoritesItem): StopRouteBadge[] | null {
   if (item.mode !== 'kmb') return null

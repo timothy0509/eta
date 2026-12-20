@@ -45,7 +45,12 @@ import { LRT_STATIONS, type LrtStation } from '@/lib/data/lrt-stations'
 import { MTR_STATIONS, type MtrStation } from '@/lib/data/mtr-stations'
 import { getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
 import type { StopRouteEntry } from '@/lib/eta/eta-db-index'
-import { getFavoriteStopIds, getFavoriteSubtitleRoutes } from '@/lib/eta/favorite-routes'
+import {
+  getFavoriteFilterRoutes,
+  getFavoriteStopIds,
+  getFavoriteSubtitleRoutes,
+  stripLegacyFavoriteTitleSuffix,
+} from '@/lib/eta/favorite-routes'
 import { getLineColor, getMtrLineName } from '@/lib/eta/line-colors'
 import { collectKmbGroupMembers, buildGroupStopsItem } from '@/lib/eta/group-view'
 import { useTranslations } from '@/lib/eta/i18n'
@@ -191,8 +196,8 @@ const FavoriteItemDisplay = React.memo(function FavoriteItemDisplay({
     }
   }
 
-  // Fallback to stored title
-  return <span className="truncate">{item.title}</span>
+  // Fallback to stored title without the legacy route suffix
+  return <span className="truncate">{stripLegacyFavoriteTitleSuffix(item)}</span>
 })
 
 function ModeIcon({ mode, className }: { mode: FavoritesItem['mode']; className?: string }) {
@@ -692,6 +697,7 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
     kmbStops: KmbStopSearchItem[]
     stopRoutesIndex: ReadonlyMap<string, ReadonlyArray<StopRouteEntry>>
   } | null>(null)
+  const [kmbIndexAttempt, setKmbIndexAttempt] = React.useState(0)
 
   const hasKmbStopFavorite = React.useMemo(
     () => favorites.some((item) => getFavoriteStopIds(item).length > 0),
@@ -699,8 +705,9 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
   )
 
   React.useEffect(() => {
-    if (!hasKmbStopFavorite) return
+    if (!hasKmbStopFavorite || kmbIndexData) return
     let cancelled = false
+    let retryId: ReturnType<typeof setTimeout> | undefined
     getEtaDbIndexes()
       .then((indexes) => {
         if (cancelled) return
@@ -709,11 +716,15 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
           stopRoutesIndex: indexes.stopRoutesIndex,
         })
       })
-      .catch(() => {})
+      .catch(() => {
+        if (cancelled) return
+        retryId = setTimeout(() => setKmbIndexAttempt((attempt) => attempt + 1), 5000)
+      })
     return () => {
       cancelled = true
+      if (retryId !== undefined) clearTimeout(retryId)
     }
-  }, [hasKmbStopFavorite])
+  }, [hasKmbStopFavorite, kmbIndexData, kmbIndexAttempt])
 
   const dateFormatter = React.useMemo(
     () =>
@@ -754,10 +765,14 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
 
   const filteredFavorites = React.useMemo(() => {
     return favorites.filter((f) => {
+      const filterRoutes = getFavoriteFilterRoutes(f)
       const matchesSearch =
         !normalizedSearch ||
         f.title.toLowerCase().includes(normalizedSearch) ||
         f.mode.toLowerCase().includes(normalizedSearch) ||
+        (filterRoutes?.some((badge) => badge.route.toLowerCase().includes(normalizedSearch)) ??
+          false) ||
+        (f.mode === 'kmb' && (f.route ?? '').toLowerCase().includes(normalizedSearch)) ||
         (groupNameById
           .get(f.groupId ?? '')
           ?.toLowerCase()

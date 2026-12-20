@@ -120,7 +120,7 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
             <div
               className={cn(
                 'ui-expand-panel grid motion-reduce:transition-none',
-                showSubtitle ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                showSubtitle ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
               )}
               aria-hidden={!showSubtitle}
             >

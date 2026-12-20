@@ -640,15 +640,21 @@
      directions while the grid rows animate. */
   .ui-expand-panel {
     contain: layout paint;
-    transition:
-      grid-template-rows 320ms var(--ui-ease-spring-soft),
-      opacity 220ms var(--ui-ease-out);
+    transition: grid-template-rows 260ms var(--ui-ease-out);
+  }
+
+  .ui-expand-panel[aria-hidden='true'] .ui-expand-inner {
+    opacity: 0;
+  }
+
+  .ui-expand-panel[aria-hidden='false'] .ui-expand-inner {
+    opacity: 1;
   }
 
   .ui-expand-inner {
     transition:
-      transform 280ms var(--ui-ease-spring-soft),
-      opacity 200ms var(--ui-ease-out);
+      transform 260ms var(--ui-ease-out),
+      opacity 180ms var(--ui-ease-out);
   }
 
   .ui-spin {

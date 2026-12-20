@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ALL_DAYS, bandLabelKey, buildTimetableBands } from './bands'
+import { ALL_DAYS, bandLabelKey, bandLabelParts, buildTimetableBands } from './bands'
 import type { VariantSchedule } from './types'
 
 function sameAllDays(headway: number): VariantSchedule {
@@ -27,6 +27,9 @@ describe('buildTimetableBands', () => {
     ])
     expect(bandLabelKey(bands[0]!)).toBeNull()
     expect(bandLabelKey(bands[1]!)).toBe('kmb.scheduleHoliday')
+    expect(bandLabelParts(bands[0]!)).toEqual([
+      { kind: 'range', startKey: 'kmb.scheduleMonday', endKey: 'kmb.scheduleSundayShort' },
+    ])
   })
 
   it('splits weekdays, Saturday and Sunday/holiday into three bands', () => {
@@ -115,6 +118,62 @@ describe('buildTimetableBands', () => {
     const bands = buildTimetableBands(schedule)
     expect(bands[0]!.days).toEqual(['monday', 'wednesday', 'friday'])
     expect(bandLabelKey(bands[0]!)).toBeNull()
+  })
+
+  it('compresses a partial weekday run into one inclusive range', () => {
+    const schedule: VariantSchedule = {
+      src: ['1001'],
+      span: {
+        monday: ['0600', '2200'],
+        tuesday: ['0600', '2200'],
+        wednesday: ['0600', '2200'],
+        thursday: ['0600', '2200'],
+        friday: ['0630', '2200'],
+      },
+      headway: {
+        monday: [[360, 1320, 10]],
+        tuesday: [[360, 1320, 10]],
+        wednesday: [[360, 1320, 10]],
+        thursday: [[360, 1320, 10]],
+        friday: [[390, 1320, 10]],
+      },
+    }
+    const bands = buildTimetableBands(schedule)
+    expect(bands.map((band) => band.days)).toEqual([
+      ['monday', 'tuesday', 'wednesday', 'thursday'],
+      ['friday'],
+    ])
+    expect(bandLabelKey(bands[0]!)).toBeNull()
+    expect(bandLabelParts(bands[0]!)).toEqual([
+      { kind: 'range', startKey: 'kmb.scheduleMonday', endKey: 'kmb.scheduleThursdayShort' },
+    ])
+    expect(bandLabelParts(bands[1]!)[0]).toEqual({ kind: 'key', key: 'kmb.scheduleFriday' })
+  })
+
+  it('compresses separate runs and keeps holidays out of ranges', () => {
+    const band = {
+      id: 'monday' as const,
+      days: ['monday', 'tuesday', 'wednesday', 'saturday', 'sunday', 'holiday'] as const,
+      representative: 'monday' as const,
+    }
+    expect(bandLabelParts({ ...band, days: [...band.days] })).toEqual([
+      { kind: 'range', startKey: 'kmb.scheduleMonday', endKey: 'kmb.scheduleWednesdayShort' },
+      { kind: 'key', key: 'kmb.scheduleSaturday' },
+      { kind: 'key', key: 'kmb.scheduleSunday' },
+      { kind: 'key', key: 'kmb.scheduleHoliday' },
+    ])
+  })
+
+  it('keeps short consecutive runs as a day list', () => {
+    const band = {
+      id: 'monday' as const,
+      days: ['monday', 'tuesday'] as const,
+      representative: 'monday' as const,
+    }
+    expect(bandLabelParts({ ...band, days: [...band.days] })).toEqual([
+      { kind: 'key', key: 'kmb.scheduleMonday' },
+      { kind: 'key', key: 'kmb.scheduleTuesday' },
+    ])
   })
 
   it('folds legacy weekday data into one band', () => {

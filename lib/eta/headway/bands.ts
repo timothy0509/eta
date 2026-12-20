@@ -26,6 +26,18 @@ export const DAY_LABEL_KEYS: Record<DayType, string> = {
   holiday: 'kmb.scheduleHoliday',
 }
 
+/** Short day keys for the end of a range: 星期一至四, not 星期一至星期四. */
+export const DAY_RANGE_END_KEYS: Record<DayType, string> = {
+  monday: 'kmb.scheduleMondayShort',
+  tuesday: 'kmb.scheduleTuesdayShort',
+  wednesday: 'kmb.scheduleWednesdayShort',
+  thursday: 'kmb.scheduleThursdayShort',
+  friday: 'kmb.scheduleFridayShort',
+  saturday: 'kmb.scheduleSaturdayShort',
+  sunday: 'kmb.scheduleSundayShort',
+  holiday: 'kmb.scheduleHoliday',
+}
+
 /**
  * One timetable shown as a tab. Days in a band resolve to the same schedule,
  * so `representative` can answer any lookup for the whole band.
@@ -109,4 +121,45 @@ export function bandLabelKey(band: TimetableBand): string | null {
   }
   if (band.days.length === 1) return DAY_LABEL_KEYS[band.days[0]!]
   return null
+}
+
+/** A piece of a band's day label: one translated key or an inclusive range. */
+export type BandLabelPart =
+  { kind: 'key'; key: string } | { kind: 'range'; startKey: string; endKey: string }
+
+/**
+ * Split a band's days into consecutive calendar runs for compact labels.
+ * Runs of three or more days become an inclusive range ("Mondays to
+ * Thursdays"); shorter runs list each day. Holidays are never folded into a
+ * range, so "Fridays to holidays" cannot happen.
+ */
+export function bandLabelParts(band: TimetableBand): BandLabelPart[] {
+  const order = new Map(ALL_DAYS.map((day, index) => [day, index]))
+  const days = [...band.days].sort((a, b) => order.get(a)! - order.get(b)!)
+  const parts: BandLabelPart[] = []
+  let runStart = 0
+  const flush = (end: number) => {
+    const run = days.slice(runStart, end)
+    if (run.length >= 3) {
+      parts.push({
+        kind: 'range',
+        startKey: DAY_LABEL_KEYS[run[0]!],
+        endKey: DAY_RANGE_END_KEYS[run[run.length - 1]!],
+      })
+    } else {
+      for (const day of run) parts.push({ kind: 'key', key: DAY_LABEL_KEYS[day] })
+    }
+    runStart = end
+  }
+  for (let i = 1; i <= days.length; i++) {
+    const prev = days[i - 1]!
+    const next = days[i]
+    const continues =
+      next !== undefined &&
+      prev !== 'holiday' &&
+      next !== 'holiday' &&
+      order.get(next)! - order.get(prev)! === 1
+    if (!continues) flush(i)
+  }
+  return parts
 }

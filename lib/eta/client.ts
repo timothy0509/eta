@@ -131,7 +131,9 @@ export async function fetchKmbStops(): Promise<KmbStopSearchItem[]> {
     policy: CACHE_POLICIES.kmbStaticList,
     fetcher: () => listKmbStops(),
   })
-  if (cached) await getEtaDbIndexes()
+  // Warm the compact index in the background without making a cached stop
+  // list wait for it, and never let an index failure discard usable stops.
+  if (cached) void getEtaDbIndexes().catch(() => {})
   return value
 }
 

@@ -18,6 +18,7 @@ import {
 } from '@/lib/eta/direct/kmb'
 import {
   fetchLrtEtasForStop as fetchLrtEtasForStopDirect,
+  getEtaDbIndexes,
   listKmbRouteStops,
   listKmbStops,
 } from '@/lib/eta/direct/eta-db'
@@ -38,6 +39,7 @@ vi.mock('@/lib/eta/direct/eta-db', async (importOriginal) => {
   return {
     ...original,
     fetchLrtEtasForStop: vi.fn(),
+    getEtaDbIndexes: vi.fn(),
     listKmbStops: vi.fn(),
     listKmbRouteStops: vi.fn(),
   }
@@ -48,6 +50,7 @@ vi.mock('@/lib/eta/direct/shared', async (importOriginal) => {
   return { ...original, getCachedValue: vi.fn() }
 })
 
+const mockGetEtaDbIndexes = vi.mocked(getEtaDbIndexes)
 const mockListKmbStops = vi.mocked(listKmbStops)
 const mockListKmbRouteStops = vi.mocked(listKmbRouteStops)
 const mockGetKmbRouteInfo = vi.mocked(getKmbRouteInfo)
@@ -80,6 +83,7 @@ async function clearMappedKeys() {
 
 describe('fetchKmbStops', () => {
   beforeEach(async () => {
+    mockGetEtaDbIndexes.mockReset()
     mockListKmbStops.mockReset()
     mockGetCachedValue.mockReset()
     await clearMappedKeys()
@@ -113,6 +117,35 @@ describe('fetchKmbStops', () => {
         policyKey: 'kmbStaticList',
       })
     )
+  })
+
+  it('returns cached stops without waiting for the index warm-up', async () => {
+    const cachedStops = [
+      {
+        stopId: 'A',
+        nameEn: 'Central',
+        nameTc: '中環',
+        nameSc: '中环',
+        lat: 22.28,
+        lng: 114.15,
+        isKmb: true,
+      },
+    ]
+    mockGetCachedValue.mockResolvedValue({
+      value: cachedStops,
+      cached: true,
+      stale: false,
+      ageMs: null,
+    })
+    const warm = deferred<never>()
+    mockGetEtaDbIndexes.mockReturnValue(warm.promise)
+
+    const stops = await fetchKmbStops()
+
+    expect(stops).toBe(cachedStops)
+    expect(mockGetEtaDbIndexes).toHaveBeenCalledTimes(1)
+    warm.reject(new Error('index failed'))
+    await Promise.resolve()
   })
 })
 

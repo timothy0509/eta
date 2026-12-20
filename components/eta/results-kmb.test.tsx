@@ -33,27 +33,26 @@ const stopChips: StopChips = {
   stopCode: null,
 }
 
-function renderRow({ hasFare }: { hasFare: boolean }) {
-  return render(
-    <ExpandedRowProvider>
-      <div data-expand-frame>
-        <RouteDepartureRow
-          variantKey="kmb|1A|O|1"
-          baseKey="kmb|1A|O|1"
-          items={[entry]}
-          hasEta
-          hasFare={hasFare}
-          isArrivingLeg={false}
-          routeInfos={{}}
-          faresByVariantKey={
-            hasFare ? { 'kmb|1A|O|1': { hkd: 6.5, source: 'hk-bus-eta' } } : undefined
-          }
-          lang="en"
-          stopChips={stopChips}
-        />
-      </div>
-    </ExpandedRowProvider>
+function renderRow({ hasFare, provider = true }: { hasFare: boolean; provider?: boolean }) {
+  const row = (
+    <div data-expand-frame>
+      <RouteDepartureRow
+        variantKey="kmb|1A|O|1"
+        baseKey="kmb|1A|O|1"
+        items={[entry]}
+        hasEta
+        hasFare={hasFare}
+        isArrivingLeg={false}
+        routeInfos={{}}
+        faresByVariantKey={
+          hasFare ? { 'kmb|1A|O|1': { hkd: 6.5, source: 'hk-bus-eta' } } : undefined
+        }
+        lang="en"
+        stopChips={stopChips}
+      />
+    </div>
   )
+  return render(provider ? <ExpandedRowProvider>{row}</ExpandedRowProvider> : row)
 }
 
 describe('RouteDepartureRow header expansion', () => {
@@ -93,5 +92,11 @@ describe('RouteDepartureRow header expansion', () => {
 
     fireEvent.click(container.querySelector('button[aria-expanded]') as HTMLButtonElement)
     expect(titleWrap.style.transform).toBe('translateY(7px)')
+  })
+
+  it('renders as a static card when no expanded-row provider is present', () => {
+    const { container, getByText } = renderRow({ hasFare: true, provider: false })
+    expect(getByText('Test Dest')).toBeTruthy()
+    expect(container.querySelector('button[aria-controls][aria-expanded]')).toBeNull()
   })
 })

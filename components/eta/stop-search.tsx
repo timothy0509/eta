@@ -309,7 +309,7 @@ export function StopSearch({
     groups: StopGroup[]
   } | null>(null)
   const workerRef = React.useRef<Worker | null>(null)
-  const [workerFailed, setWorkerFailed] = React.useState(false)
+  const [failedWorker, setFailedWorker] = React.useState<Worker | null>(null)
   const workerSessionRef = React.useRef(0)
   const queryIdRef = React.useRef(0)
   const fallbackSessionRef = React.useRef<Promise<StopSearchSession> | null>(null)
@@ -364,7 +364,7 @@ export function StopSearch({
       }
       if (workerRef.current === worker) workerRef.current = null
       workerSessionRef.current += 1
-      setWorkerFailed(true)
+      setFailedWorker(worker)
     }
     workerSessionRef.current += 1
     fallbackSessionRef.current = null
@@ -399,7 +399,8 @@ export function StopSearch({
       if (cancelled || session !== workerSessionRef.current || id !== queryIdRef.current) return
       setResolved({ query, preferredCompany, docs, groups })
     }
-    const worker = workerFailed ? null : workerRef.current
+    const worker =
+      workerRef.current && workerRef.current !== failedWorker ? workerRef.current : null
     if (worker) {
       try {
         worker.postMessage({ type: 'search', session, id, query, preferredCompany })
@@ -431,7 +432,7 @@ export function StopSearch({
     return () => {
       cancelled = true
     }
-  }, [isOpen, debouncedQuery, stopComputed, preferredStopCompany, workerFailed])
+  }, [isOpen, debouncedQuery, stopComputed, preferredStopCompany, failedWorker])
 
   const trimmedQuery = query.trim()
   const canSearchContains = trimmedQuery.length >= 3

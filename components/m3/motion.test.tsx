@@ -62,4 +62,24 @@ describe('LivePulse', () => {
     expect(container.querySelector('.live-pulse')).toBeNull()
     expect(container.querySelector('.bg-primary.relative')).not.toBeNull()
   })
+
+  it('promotes a waiting dot when an animated dot unmounts', () => {
+    const renderDots = (keys: string[]) => (
+      <div>
+        {keys.map((key) => (
+          <LivePulse key={key} className={`pulse-${key}`} />
+        ))}
+      </div>
+    )
+    const { container, rerender } = render(renderDots(['a', 'b', 'c', 'd']))
+    expect(container.querySelectorAll('.live-pulse')).toHaveLength(MAX_ANIMATED_LIVE_PULSES)
+    expect(container.querySelector('.pulse-a.live-pulse')).not.toBeNull()
+    expect(container.querySelector('.pulse-d.live-pulse')).toBeNull()
+
+    rerender(renderDots(['b', 'c', 'd']))
+
+    expect(container.querySelectorAll('.live-pulse')).toHaveLength(MAX_ANIMATED_LIVE_PULSES)
+    expect(container.querySelector('.pulse-a')).toBeNull()
+    expect(container.querySelector('.pulse-d.live-pulse')).not.toBeNull()
+  })
 })

@@ -59,7 +59,7 @@ const DEFAULTS = {
   mode: 'kmb' as TransportMode,
   subView: 'stops' as SubView,
   lang: 'tc' as UiLanguage,
-  autoRefreshSeconds: 15,
+  autoRefreshSeconds: 60,
 }
 
 function parseTransportMode(value: string | null): TransportMode | null {

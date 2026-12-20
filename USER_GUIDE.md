@@ -203,7 +203,7 @@ Keep your ETAs up-to-date automatically:
    - **10s** - Very frequent updates
    - **15s** - Balanced (default)
    - **30s** - Moderate updates
-   - **60s** - Less frequent
+   - **60s** - Less frequent (default)
    - **Off** - Manual refresh only
 
 **Tip:** Lower intervals use more data and battery on mobile devices.
@@ -291,7 +291,7 @@ Share specific views with others:
 1. **Bookmark your favorites** - Save your regular stops for one-click access
 2. **Use stop codes** - Faster than typing full names (e.g., "KT313" vs "Kwun Tong Ferry Pier")
 3. **Group your favorites** - Organize by location or purpose
-4. **Enable auto-refresh** - Set to 15s for the best balance of accuracy and performance
+4. **Enable auto-refresh** - Set to 15s if you want more frequent updates than the 60s default
 5. **Filter by direction** - Tap a route badge to narrow to exact directions and reduce clutter
 
 ### 🎯 Power User Features

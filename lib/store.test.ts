@@ -606,7 +606,7 @@ describe('store migration', () => {
 
     expect(migrated.mode).toBe('kmb')
     expect(migrated.lang).toBe('tc')
-    expect(migrated.autoRefreshSeconds).toBe(15)
+    expect(migrated.autoRefreshSeconds).toBe(60)
     expect(migrated.nearbyRadiusKm).toBe(2)
     expect(migrated.favorites).toEqual([])
     expect(migrated.favoritesGroups).toEqual([])
@@ -688,9 +688,9 @@ describe('settings prefs', () => {
   beforeEach(() => {
     useAppStore.setState({
       lang: 'tc',
-      autoRefreshSeconds: 15,
+      autoRefreshSeconds: 60,
       nearbyRadiusKm: 2,
-      timetableDetail: 5,
+      timetableDetail: 3,
       jointRouteInfoOperator: 'kmb',
       preferredStopCompany: 'kmb',
       favorites: [],
@@ -755,7 +755,7 @@ describe('settings prefs', () => {
   it('resetPrefs restores defaults but keeps saved data', () => {
     useAppStore.setState({
       lang: 'en',
-      autoRefreshSeconds: 60,
+      autoRefreshSeconds: 30,
       nearbyRadiusKm: 4,
       timetableDetail: 1,
       jointRouteInfoOperator: 'ctb',
@@ -764,9 +764,9 @@ describe('settings prefs', () => {
     useAppStore.getState().resetPrefs()
     const state = useAppStore.getState()
     expect(state.lang).toBe('tc')
-    expect(state.autoRefreshSeconds).toBe(15)
+    expect(state.autoRefreshSeconds).toBe(60)
     expect(state.nearbyRadiusKm).toBe(2)
-    expect(state.timetableDetail).toBe(5)
+    expect(state.timetableDetail).toBe(3)
     expect(state.jointRouteInfoOperator).toBe('kmb')
     expect(state.preferredStopCompany).toBe('kmb')
     expect(state.favorites).toHaveLength(1)
@@ -838,7 +838,7 @@ describe('migratePersistedState', () => {
       recents: [],
     })
     expect(migrated.nearbyRadiusKm).toBe(2)
-    expect(migrated.timetableDetail).toBe(5)
+    expect(migrated.timetableDetail).toBe(3)
     expect(migrated.jointRouteInfoOperator).toBe('kmb')
     expect(migrated.preferredStopCompany).toBe('kmb')
     expect(migrated.lang).toBe('en')
@@ -881,7 +881,7 @@ describe('migratePersistedState', () => {
   it('handles undefined state with full defaults', () => {
     const migrated = migratePersistedState(undefined)
     expect(migrated.nearbyRadiusKm).toBe(2)
-    expect(migrated.timetableDetail).toBe(5)
+    expect(migrated.timetableDetail).toBe(3)
     expect(migrated.favorites).toEqual([])
     expect(migrated.recents).toEqual([])
   })
@@ -889,7 +889,7 @@ describe('migratePersistedState', () => {
   it('clamps out-of-range timetable detail levels', () => {
     expect(migratePersistedState({ timetableDetail: 99 }).timetableDetail).toBe(5)
     expect(migratePersistedState({ timetableDetail: -1 }).timetableDetail).toBe(1)
-    expect(migratePersistedState({ timetableDetail: '3' }).timetableDetail).toBe(5)
+    expect(migratePersistedState({ timetableDetail: '4' }).timetableDetail).toBe(3)
     expect(migratePersistedState({ timetableDetail: 3 }).timetableDetail).toBe(3)
   })
 })

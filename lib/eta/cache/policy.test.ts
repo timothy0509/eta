@@ -4,7 +4,7 @@ import { CACHE_POLICIES } from './policy'
 import { STALE_THRESHOLDS_MS } from '../stale'
 
 describe('live ETA cache policies', () => {
-  it('keeps TTLs at or above the default 15s poll so repeat polls hit cache', () => {
+  it('keeps TTLs at or above the 15s poll option so repeat polls hit cache', () => {
     expect(CACHE_POLICIES.kmbStopEta.ttlMs).toBeGreaterThanOrEqual(15_000)
     expect(CACHE_POLICIES.mtrSchedule.ttlMs).toBeGreaterThanOrEqual(15_000)
     expect(CACHE_POLICIES.lrtSchedule.ttlMs).toBeGreaterThanOrEqual(15_000)

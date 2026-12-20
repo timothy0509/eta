@@ -18,13 +18,18 @@ function isVariantFares(value: unknown): value is VariantFares {
   if (!Array.isArray(record.stops) || !record.stops.every((stop) => typeof stop === 'string')) {
     return false
   }
-  if (!Array.isArray(record.fares) || record.fares.length !== record.stops.length) return false
+  const stopCount = record.stops.length
+  if (!Array.isArray(record.fares) || record.fares.length !== stopCount) return false
   if (record.hasHolidayFares !== undefined && typeof record.hasHolidayFares !== 'boolean') {
     return false
   }
-  return record.fares.every(
-    (ranges) => ranges === null || (Array.isArray(ranges) && ranges.every(isFareRange))
-  )
+  const validRows = (rows: unknown): rows is Array<FareRange[] | null> =>
+    Array.isArray(rows) &&
+    rows.length === stopCount &&
+    rows.every((ranges) => ranges === null || (Array.isArray(ranges) && ranges.every(isFareRange)))
+  if (!validRows(record.fares)) return false
+  if (record.holidayFares !== undefined && !validRows(record.holidayFares)) return false
+  return true
 }
 
 function isFareIndex(value: unknown): value is FareIndex {
@@ -46,10 +51,13 @@ function isFareIndex(value: unknown): value is FareIndex {
     return variants.every((variant) => {
       if (typeof variant !== 'object' || variant === null) return false
       const entry = variant as Record<string, unknown>
+      const validLength = (rows: unknown) =>
+        Array.isArray(rows) && rows.length === (entry.stops as unknown[]).length
       return (
         Array.isArray(entry.stops) &&
         Array.isArray(entry.fares) &&
-        entry.stops.length === entry.fares.length
+        validLength(entry.fares) &&
+        (entry.holidayFares === undefined || validLength(entry.holidayFares))
       )
     })
   }
@@ -70,7 +78,7 @@ export function loadFareIndex(): Promise<FareIndex | null> {
   if (inflight) return inflight
   inflight = (async () => {
     try {
-      const res = await fetch('/fares/fares.json?v=2', { cache: 'force-cache' })
+      const res = await fetch('/fares/fares.json?v=4', { cache: 'force-cache' })
       if (!res.ok) return null
       const json: unknown = await res.json()
       return isFareIndex(json) ? json : null

@@ -70,7 +70,8 @@
  *           [ [<lastDestIndex>, <price>], ... ] | null,
  *           ...
  *         ],
- *         "hasHolidayFares": true   // only when hk-bus-eta has holiday fares
+ *         "holidayFares": [ ... ],   // same shape; only when holiday fares differ
+ *         "hasHolidayFares": true    // only when holidayFares is present
  *       } } }
  * "stops" is the app route order and "fares" is parallel to it. Each range
  * covers every alighting stop up to and including lastDestIndex, so the
@@ -130,6 +131,7 @@ import {
   DAY_TYPES,
   expandFoldedWeekdays,
 } from './headway-days.mjs'
+import { buildRouteHolidayMappings, mapFareTableToHoliday } from './holiday-fares.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const GTFS_BASE = process.env.TD_HEADWAY_BASE_URL || 'https://static.data.gov.hk/td/pt-headway-en'
@@ -747,6 +749,7 @@ function buildFares({
   }
   const prices = buildFarePriceMap(fareAttributesText)
   const groups = buildFareGroups(fareRulesText, prices, routeInfo)
+  const holidayMappings = buildRouteHolidayMappings(appRoutes)
 
   const appVariantsByGtfsId = new Map()
   for (const entry of appRoutes) {
@@ -805,18 +808,21 @@ function buildFares({
       })
       if (!result) return false
       const serviceType = String(candidate.entry.serviceType ?? '')
-      const key = `${candidate.keyCo}|${String(candidate.entry.route ?? '').toUpperCase()}|${candidate.bound}|${serviceType}|${routeId}`
+      const route = String(candidate.entry.route ?? '').toUpperCase()
+      const key = `${candidate.keyCo}|${route}|${candidate.bound}|${serviceType}|${routeId}`
+      const mapping =
+        holidayMappings.get(`${candidate.keyCo}|${route}`) ??
+        holidayMappings.get(`${String(candidate.co).toLowerCase()}|${route}`)
+      const withHoliday = mapping?.differs
+        ? mapFareTableToHoliday(result.table.fares, mapping)
+        : null
       if (!out[key]) {
-        const holidayFares = candidate.entry.faresHoliday
-        const hasHolidayFares = Array.isArray(holidayFares)
-          ? holidayFares.length > 0
-          : Boolean(
-              holidayFares &&
-              typeof holidayFares === 'object' &&
-              Object.values(holidayFares).some((list) => Array.isArray(list) && list.length > 0)
-            )
-        out[key] = hasHolidayFares ? { ...result.table, hasHolidayFares: true } : result.table
+        out[key] = withHoliday
+          ? { ...result.table, holidayFares: withHoliday, hasHolidayFares: true }
+          : result.table
         pairCount += result.pairCount
+      } else if (withHoliday && !out[key].holidayFares) {
+        out[key] = { ...out[key], holidayFares: withHoliday, hasHolidayFares: true }
       }
       return true
     }

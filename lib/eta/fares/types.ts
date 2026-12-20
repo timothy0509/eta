@@ -12,7 +12,9 @@ export interface VariantFares {
    * first range whose end is at or past the alighting stop wins.
    */
   fares: Array<FareRange[] | null>
-  /** True when hk-bus-eta has a separate holiday fare table for this variant. */
+  /** Holiday origin/destination matrix, parallel to `fares`. */
+  holidayFares?: Array<FareRange[] | null>
+  /** True when holiday fares differ from weekday fares for this variant. */
   hasHolidayFares?: boolean
 }
 

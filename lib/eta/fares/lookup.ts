@@ -67,6 +67,26 @@ export function resolveFareVariantForStop(
   return fallback
 }
 
+/** Whether this variant has a separate holiday fare matrix. */
+export function hasHolidayFareTable(fare: VariantFares | null | undefined): boolean {
+  return Boolean(fare?.holidayFares && fare.holidayFares.length > 0)
+}
+
+/**
+ * Pick the weekday or holiday matrix for display. Non-applicable variants
+ * always return the weekday table because they have no holidayFares.
+ */
+export function fareTableForMode(
+  fare: VariantFares | null,
+  useHoliday: boolean
+): VariantFares | null {
+  if (!fare) return null
+  if (useHoliday && fare.holidayFares) {
+    return { stops: fare.stops, fares: fare.holidayFares, hasHolidayFares: true }
+  }
+  return fare
+}
+
 /**
  * Map each stop in the rendered route order to an index in the fare table.
  * Identical stop order short-circuits to an identity map. Otherwise stops are

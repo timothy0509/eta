@@ -3,8 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { KmbRoutesView } from '@/components/eta/views/kmb-routes-view'
+import { getEtaDbHolidays, getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
+import type { FareIndex } from '@/lib/eta/fares/types'
 import { usePaneStore } from '@/lib/eta/pane-store'
-import { render, screen } from '@/lib/test-utils'
+import { fireEvent, render, screen } from '@/lib/test-utils'
 import {
   fetchKmbRouteStops,
   fetchKmbRoutes,
@@ -28,8 +30,9 @@ vi.mock('@/lib/eta/direct/eta-db', () => ({
   getEtaDbHolidays: vi.fn(async () => []),
 }))
 
+const mockUseFareIndex = vi.hoisted(() => vi.fn<() => FareIndex | null>(() => null))
 vi.mock('@/lib/eta/fares/use-fare-index', () => ({
-  useFareIndex: () => null,
+  useFareIndex: () => mockUseFareIndex(),
 }))
 
 vi.mock('@/lib/eta/headway/use-headway-schedule', async (importOriginal) => {
@@ -168,6 +171,9 @@ describe('KmbRoutesView auto-refresh', () => {
       get: () => visibilityState,
     })
     usePaneStore.setState({ kmbStops: [], kmbRouteStops: [] })
+    mockUseFareIndex.mockReturnValue(null)
+    vi.mocked(getEtaDbIndexes).mockResolvedValue({ routeVariantIndex: new Map() } as never)
+    vi.mocked(getEtaDbHolidays).mockResolvedValue([])
     vi.mocked(fetchKmbRoutes).mockResolvedValue([ROUTE_ENTRY] as never)
     vi.mocked(fetchKmbRouteStops).mockResolvedValue(ROUTE_STOPS as never)
     vi.mocked(fetchKmbStops).mockResolvedValue(STOPS as never)
@@ -188,6 +194,7 @@ describe('KmbRoutesView auto-refresh', () => {
     render(<KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} autoRefreshSeconds={15} />)
     await settle()
     expect(screen.getAllByText('Chung Wa Road').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Holiday fares' })).toBeNull()
 
     const baseline = vi.mocked(fetchKmbStopEtas).mock.calls.length
     expect(baseline).toBeGreaterThan(0)
@@ -224,5 +231,85 @@ describe('KmbRoutesView auto-refresh', () => {
 
     await vi.advanceTimersByTimeAsync(60_000)
     expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBe(baseline)
+  })
+
+  it('uses holiday fares instead of the weekday TD matrix on Sundays', async () => {
+    vi.setSystemTime(new Date(2026, 11, 20, 12))
+    const variantKey = 'nlb|1|O|2|1723'
+    mockUseFareIndex.mockReturnValue({
+      updated: '2026-12-08',
+      holidays: [],
+      variants: {
+        [variantKey]: {
+          stops: ['S1', 'S2'],
+          fares: [[[1, 12.7]], null],
+          holidayFares: [[[1, 21.4]], null],
+          hasHolidayFares: true,
+        },
+      },
+    })
+    const nlbRouteEntry = {
+      ...ROUTE_ENTRY,
+      co: 'nlb',
+      route: '1',
+      service_type: '2',
+      operators: ['nlb'],
+      orig_en: 'Mui Wo Ferry Pier',
+      dest_en: 'Tai O',
+      gtfsId: '1723',
+    }
+    const nlbRouteStops = ROUTE_STOPS.map((stop) => ({
+      ...stop,
+      co: 'nlb',
+      route: '1',
+      serviceType: '2',
+      gtfsId: '1723',
+      operators: ['nlb'],
+    }))
+    const dbEntry = {
+      route: '1',
+      co: ['nlb'],
+      orig: { en: 'Mui Wo Ferry Pier', zh: '梅窩碼頭' },
+      dest: { en: 'Tai O', zh: '大澳' },
+      stops: { nlb: ['S1', 'S2'] },
+      bound: { nlb: 'O' },
+      serviceType: '2',
+      fares: ['12.7'],
+      faresHoliday: ['21.4'],
+      freq: null,
+      jt: null,
+      seq: 1,
+      nlbId: '',
+      gtfsId: '1723',
+    }
+    vi.mocked(fetchKmbRoutes).mockResolvedValue([nlbRouteEntry] as never)
+    vi.mocked(fetchKmbRouteStops).mockResolvedValue(nlbRouteStops as never)
+    vi.mocked(getEtaDbIndexes).mockResolvedValue({
+      routeVariantIndex: new Map([[variantKey, dbEntry]]),
+    } as never)
+
+    render(
+      <KmbRoutesView
+        lang="en"
+        initialSelection={{ co: 'nlb', route: '1', bound: 'O', serviceType: '2' }}
+        autoRefreshSeconds={0}
+      />
+    )
+    await settle()
+
+    expect(screen.getAllByText('HK$ 21.4').length).toBeGreaterThan(0)
+    expect(screen.queryByText('HK$ 12.7')).toBeNull()
+    const holidayButton = screen.getAllByRole('button', { name: 'Holiday fares' })[0]
+    expect(holidayButton?.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getAllByRole('button', { name: 'By boarding stop' }).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'By boarding stop' })[0]!)
+    await settle()
+    expect(screen.getByLabelText('Boarding stop')).not.toBeNull()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Holiday fares' })[0]!)
+    await settle()
+    expect(screen.getAllByText('HK$ 12.7').length).toBeGreaterThan(0)
+    expect(screen.queryByText('HK$ 21.4')).toBeNull()
   })
 })

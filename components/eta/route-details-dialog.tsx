@@ -26,7 +26,9 @@ import type { LegacyDayType, SpecialDayDepartures, VariantSchedule } from '@/lib
 import { useHeadwayIndex } from '@/lib/eta/headway/use-headway-schedule'
 import { useTranslations } from '@/lib/eta/i18n'
 import { getOperatorColor } from '@/lib/eta/operator-colors'
-import { minsToDisplay } from '@/lib/eta/format'
+import { fareForIndices, resolveFareVariantForStop } from '@/lib/eta/fares/lookup'
+import { useFareIndex } from '@/lib/eta/fares/use-fare-index'
+import { formatFareHkd, minsToDisplay } from '@/lib/eta/format'
 import { simplifyHeadwayWindows, TIMETABLE_DETAIL_DEFAULT } from '@/lib/eta/timetable-detail'
 import { useAppStore } from '@/lib/store'
 import type { UiLanguage } from '@/lib/eta/types'
@@ -445,6 +447,51 @@ export function FullTimetable({
   )
 }
 
+/** Fare card value: both weekday and holiday fares on applicable routes. */
+export function RouteFareSummary({
+  baseKey,
+  stopId,
+  fareLabel,
+  lang,
+}: {
+  baseKey: string
+  stopId: string | null
+  fareLabel: string | null
+  lang: UiLanguage
+}) {
+  const { t } = useTranslations(lang)
+  const fareIndex = useFareIndex()
+  const farePair = React.useMemo(() => {
+    if (!fareIndex || !stopId) return null
+    const variant = resolveFareVariantForStop(fareIndex, baseKey, stopId)
+    if (!variant?.holidayFares) return null
+    const from = variant.stops.indexOf(stopId)
+    const to = variant.stops.length - 1
+    if (from < 0 || from >= to) return null
+    const weekday = fareForIndices(variant, from, to)
+    const holiday = fareForIndices({ stops: variant.stops, fares: variant.holidayFares }, from, to)
+    if (weekday === null || holiday === null || weekday === holiday) return null
+    return { weekday: formatFareHkd(weekday), holiday: formatFareHkd(holiday) }
+  }, [fareIndex, baseKey, stopId])
+  if (farePair) {
+    return (
+      <div className="text-on-surface m3-body-md flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-medium">
+        <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+          <span className="text-on-surface-variant">{t('kmb.fareWeekday')}</span>
+          <span className="font-tabular">{farePair.weekday}</span>
+        </span>
+        <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+          <span className="text-on-surface-variant">{t('kmb.fareHoliday')}</span>
+          <span className="font-tabular">{farePair.holiday}</span>
+        </span>
+      </div>
+    )
+  }
+  return (
+    <div className="text-on-surface font-tabular m3-body-md font-medium">{fareLabel ?? '—'}</div>
+  )
+}
+
 /**
  * Route details dialog: header with badge plus destination, stop and fare
  * cards, next departures, and the full day-by-day timetable from the
@@ -516,9 +563,12 @@ export function RouteDetailsDialog({
               <Ticket className="text-on-surface-variant mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <div className="min-w-0">
                 <div className="text-on-surface-variant m3-label-md">{t('common.fare')}</div>
-                <div className="text-on-surface font-tabular m3-body-md font-medium">
-                  {fareLabel ?? '—'}
-                </div>
+                <RouteFareSummary
+                  baseKey={baseKey}
+                  stopId={stopId}
+                  fareLabel={fareLabel}
+                  lang={lang}
+                />
               </div>
             </div>
           </div>

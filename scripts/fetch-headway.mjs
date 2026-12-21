@@ -62,13 +62,16 @@
  *
  * Fare contract (public/fares/fares.json):
  *   { "updated": "YYYY-MM-DD",
+ *     "holidays": ["YYYY-MM-DD", ...],
  *     "variants": {
  *       "<co>|<ROUTE>|<bound>|<serviceType>|<td_route_id>": {
  *         "stops": ["<app stop id>", ...],
  *         "fares": [
  *           [ [<lastDestIndex>, <price>], ... ] | null,
  *           ...
- *         ]
+ *         ],
+ *         "holidayFares": [ ... ],   // same shape; only when holiday fares differ
+ *         "hasHolidayFares": true    // only when holidayFares is present
  *       } } }
  * "stops" is the app route order and "fares" is parallel to it. Each range
  * covers every alighting stop up to and including lastDestIndex, so the
@@ -128,6 +131,7 @@ import {
   DAY_TYPES,
   expandFoldedWeekdays,
 } from './headway-days.mjs'
+import { buildRouteHolidayMappings, mapFareTableToHoliday } from './holiday-fares.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const GTFS_BASE = process.env.TD_HEADWAY_BASE_URL || 'https://static.data.gov.hk/td/pt-headway-en'
@@ -745,6 +749,7 @@ function buildFares({
   }
   const prices = buildFarePriceMap(fareAttributesText)
   const groups = buildFareGroups(fareRulesText, prices, routeInfo)
+  const holidayMappings = buildRouteHolidayMappings(appRoutes)
 
   const appVariantsByGtfsId = new Map()
   for (const entry of appRoutes) {
@@ -803,10 +808,31 @@ function buildFares({
       })
       if (!result) return false
       const serviceType = String(candidate.entry.serviceType ?? '')
-      const key = `${candidate.keyCo}|${String(candidate.entry.route ?? '').toUpperCase()}|${candidate.bound}|${serviceType}|${routeId}`
+      const route = String(candidate.entry.route ?? '').toUpperCase()
+      const key = `${candidate.keyCo}|${route}|${candidate.bound}|${serviceType}|${routeId}`
+      const bound = String(candidate.bound ?? '')
+        .trim()
+        .toUpperCase()
+      const companies = Array.from(
+        new Set([String(candidate.keyCo).toLowerCase(), String(candidate.co).toLowerCase()])
+      )
+      let mapping = null
+      for (const co of companies) {
+        mapping =
+          (bound && holidayMappings.get(`${co}|${route}|${bound}`)) ||
+          holidayMappings.get(`${co}|${route}`)
+        if (mapping) break
+      }
+      const withHoliday = mapping?.differs
+        ? mapFareTableToHoliday(result.table.fares, mapping)
+        : null
       if (!out[key]) {
-        out[key] = result.table
+        out[key] = withHoliday
+          ? { ...result.table, holidayFares: withHoliday, hasHolidayFares: true }
+          : result.table
         pairCount += result.pairCount
+      } else if (withHoliday && !out[key].holidayFares) {
+        out[key] = { ...out[key], holidayFares: withHoliday, hasHolidayFares: true }
       }
       return true
     }
@@ -1723,7 +1749,11 @@ async function main() {
   const fareCount = keepExistingFares ? Number(manifest?.fares ?? 0) : builtFareCount
   const faresJson = keepExistingFares
     ? null
-    : JSON.stringify({ updated, variants: snapshot.fares ?? {} })
+    : JSON.stringify({
+        updated,
+        holidays: snapshot.holidays ?? [],
+        variants: snapshot.fares ?? {},
+      })
   const manifestJson =
     JSON.stringify({
       datasetDate: updated,

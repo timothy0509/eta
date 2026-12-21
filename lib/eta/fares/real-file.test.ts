@@ -27,5 +27,13 @@ describe('real fares.json passes loader validation', () => {
     expect(circular).toBeDefined()
     expect(fareForIndices(circular!, 11, 34)).toBe(12.2)
     expect(fareForIndices(circular!, 33, 34)).toBe(7.7)
+
+    const nlb = index!.variants['nlb|1|O|2|1723']
+    expect(nlb?.holidayFares).toBeDefined()
+    expect(fareForIndices(nlb!, 0, nlb!.stops.length - 1)).toBe(12.7)
+    expect(
+      fareForIndices({ stops: nlb!.stops, fares: nlb!.holidayFares! }, 0, nlb!.stops.length - 1)
+    ).toBe(21.4)
+    expect(index!.variants['nlb|37|O|1|8205']?.hasHolidayFares).toBeUndefined()
   })
 })

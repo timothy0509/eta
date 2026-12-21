@@ -8,7 +8,11 @@ import { MapBottomSheet, type SheetSnap } from '@/components/eta/map-bottom-shee
 import { RouteBadge } from '@/components/eta/route-badge'
 import { Marquee } from '@/components/ui/marquee'
 import { EmptyState } from '@/components/eta/empty-state'
-import { FareViewToggle, type FareViewMode } from '@/components/eta/fare-view-toggle'
+import {
+  FareViewToggle,
+  HolidayFareToggle,
+  type FareViewMode,
+} from '@/components/eta/fare-view-toggle'
 import { OperatorFilter } from '@/components/eta/operator-filter'
 import { RouteControlBar, RouteVariantSelect } from '@/components/eta/route-control-bar'
 import { formatScheduledLine } from '@/components/eta/results-kmb'
@@ -45,7 +49,7 @@ import {
 import type { Company } from 'hk-bus-eta'
 
 import { filterRouteStopEtas, type RouteVariantRef } from '@/lib/eta/route-eta-filter'
-import { getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
+import { getEtaDbHolidays, getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
 import {
   findRouteEntryByFamily,
   pickPrimaryOperator,
@@ -54,11 +58,14 @@ import {
 } from '@/lib/eta/eta-db-index'
 import {
   fareForIndices,
+  fareTableForMode,
+  hasHolidayFareTable,
   mapRouteStopsToFareIndices,
   resolveFareVariantForStop,
 } from '@/lib/eta/fares/lookup'
 import { useFareIndex } from '@/lib/eta/fares/use-fare-index'
 import type { VariantFares } from '@/lib/eta/fares/types'
+import { isHolidayFareDay } from '@/lib/eta/fare-day'
 import { getFaresBySeq, groupIntoFareSections } from '@/lib/eta/kmb-fare-sections'
 import {
   FARE_UNKNOWN_COLOR,
@@ -96,6 +103,7 @@ import {
 } from '@/lib/eta/route-search-cache'
 import { usePaneStore } from '@/lib/eta/pane-store'
 import { useInfiniteScroll } from '@/lib/eta/use-infinite-scroll'
+import { useTickingNow } from '@/lib/eta/use-ticking-now'
 import { useMediaQuery } from '@/lib/hooks/use-media-query'
 import { isKmbStop } from '@/lib/eta/types'
 import type { KmbStopSearchItem, UiLanguage } from '@/lib/eta/types'
@@ -497,7 +505,8 @@ function SectionRail({
  */
 function useVariantFareTable(
   currentVariant: RouteVariant | null,
-  variantStops: KmbRouteStopLite[]
+  variantStops: KmbRouteStopLite[],
+  holidayOverride: { listKey: string; enabled: boolean } | null
 ) {
   const listVariantKey = currentVariant
     ? routeVariantKey({
@@ -509,9 +518,23 @@ function useVariantFareTable(
       })
     : null
   const fareIndex = useFareIndex()
-  const fareTable = React.useMemo(
+  const tick = useTickingNow(60_000)
+  const nowMinute = Math.floor(tick / 60_000)
+  const defaultHolidayMode = React.useMemo(() => {
+    if (!fareIndex) return false
+    return isHolidayFareDay(new Date(nowMinute * 60_000), fareIndex.holidays ?? [])
+  }, [fareIndex, nowMinute])
+  const resolvedFareTable = React.useMemo(
     () => resolveFareVariantForStop(fareIndex, listVariantKey, variantStops[0]?.stopId),
     [fareIndex, listVariantKey, variantStops]
+  )
+  const holidayFareAvailable = hasHolidayFareTable(resolvedFareTable)
+  const activeFareKey = currentVariant?.key ?? null
+  const holidayMode =
+    holidayOverride?.listKey === activeFareKey ? holidayOverride.enabled : defaultHolidayMode
+  const fareTable = React.useMemo(
+    () => fareTableForMode(resolvedFareTable, holidayMode),
+    [resolvedFareTable, holidayMode]
   )
   const fareStopIndices = React.useMemo(
     () => (fareTable ? mapRouteStopsToFareIndices(fareTable, variantStops) : null),
@@ -523,7 +546,7 @@ function useVariantFareTable(
   const showFareToggle = Boolean(
     currentVariant && fareTable && fareStopIndices && hasFareData && variantStops.length > 1
   )
-  return { fareTable, fareStopIndices, showFareToggle }
+  return { fareTable, fareStopIndices, showFareToggle, holidayFareAvailable, holidayMode }
 }
 
 function KmbRouteStopList({
@@ -541,6 +564,7 @@ function KmbRouteStopList({
   fareViewMode,
   fareFromIndex,
   onFareFromChange,
+  holidayFareMode,
 }: {
   listKey: string
   currentVariant: RouteVariant
@@ -556,6 +580,7 @@ function KmbRouteStopList({
   fareViewMode: FareViewMode
   fareFromIndex: number
   onFareFromChange: (index: number) => void
+  holidayFareMode: boolean
 }) {
   const [faresBySeqByCo, setFaresBySeqByCo] = React.useState<
     Record<string, Record<number, number>>
@@ -563,8 +588,8 @@ function KmbRouteStopList({
 
   React.useEffect(() => {
     let cancelled = false
-    getEtaDbIndexes()
-      .then(({ routeVariantIndex }) => {
+    Promise.all([getEtaDbIndexes(), getEtaDbHolidays()])
+      .then(([{ routeVariantIndex }, holidays]) => {
         if (cancelled) return
         // Joint detail mixes operators (primary order plus partner-only
         // stops). Each stop's fare must come from its own operator's table:
@@ -590,7 +615,13 @@ function KmbRouteStopList({
               bound: rs.bound,
               serviceType: rs.serviceType,
             })
-          byCo[co] = entry ? getFaresBySeq(entry, co) : {}
+          byCo[co] = entry
+            ? getFaresBySeq(entry, co, {
+                isHoliday: holidayFareMode,
+                holidays,
+                entries: routeVariantIndex,
+              })
+            : {}
         }
         setFaresBySeqByCo(byCo)
       })
@@ -603,7 +634,7 @@ function KmbRouteStopList({
     // listKey already remounts this list on variant change, and the key
     // string is cheaper to depend on than the whole variant object.
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [listKey])
+  }, [listKey, holidayFareMode])
 
   const { t } = useTranslations(lang)
 
@@ -1530,11 +1561,13 @@ export function KmbRoutesView({
   // Fare display state lives here (not in the stop list) so the compact
   // header toggle and the list read and write the same mode. Entries are
   // keyed by variant so switching routes never leaks another variant's mode.
-  const { fareTable, fareStopIndices, showFareToggle } = useVariantFareTable(
-    currentVariant,
-    variantStops
-  )
+  const [holidayFareOverride, setHolidayFareOverride] = React.useState<{
+    listKey: string
+    enabled: boolean
+  } | null>(null)
   const activeFareKey = currentVariant?.key ?? null
+  const { fareTable, fareStopIndices, showFareToggle, holidayFareAvailable, holidayMode } =
+    useVariantFareTable(currentVariant, variantStops, holidayFareOverride)
   // Compact (non-desktop) drilldown only: sheet position over the full-bleed
   // map. Persists across route switches within the pane.
   const [sheetSnap, setSheetSnap] = React.useState<SheetSnap>('half')
@@ -1558,6 +1591,12 @@ export function KmbRoutesView({
   const handleFareFromChange = React.useCallback(
     (index: number) => {
       if (activeFareKey) setFareFrom({ listKey: activeFareKey, index })
+    },
+    [activeFareKey]
+  )
+  const handleHolidayFareToggle = React.useCallback(
+    (enabled: boolean) => {
+      if (activeFareKey) setHolidayFareOverride({ listKey: activeFareKey, enabled })
     },
     [activeFareKey]
   )
@@ -2143,6 +2182,13 @@ export function KmbRoutesView({
                     onChange={handleFareViewModeChange}
                   />
                 ) : null}
+                {holidayFareAvailable ? (
+                  <HolidayFareToggle
+                    lang={lang}
+                    enabled={holidayMode}
+                    onChange={handleHolidayFareToggle}
+                  />
+                ) : null}
                 {variantStops.length > 0 && (
                   <span className="text-on-surface-variant m3-body-md ml-auto shrink-0">
                     {variantStops.length}
@@ -2169,6 +2215,7 @@ export function KmbRoutesView({
                       fareViewMode={fareViewMode}
                       fareFromIndex={fareFromIndex}
                       onFareFromChange={handleFareFromChange}
+                      holidayFareMode={holidayMode}
                     />
                   )
                 )}
@@ -2383,6 +2430,13 @@ export function KmbRoutesView({
                         onChange={handleFareViewModeChange}
                       />
                     ) : null}
+                    {holidayFareAvailable ? (
+                      <HolidayFareToggle
+                        lang={lang}
+                        enabled={holidayMode}
+                        onChange={handleHolidayFareToggle}
+                      />
+                    ) : null}
                     {variantStops.length > 0 && (
                       <span className="text-on-surface-variant m3-body-md ml-auto shrink-0">
                         {variantStops.length}
@@ -2409,6 +2463,7 @@ export function KmbRoutesView({
                           fareViewMode={fareViewMode}
                           fareFromIndex={fareFromIndex}
                           onFareFromChange={handleFareFromChange}
+                          holidayFareMode={holidayMode}
                         />
                       )
                     )}

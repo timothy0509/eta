@@ -3,7 +3,7 @@
 import { fireEvent } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { FareViewToggle } from '@/components/eta/fare-view-toggle'
+import { FareViewToggle, HolidayFareToggle } from '@/components/eta/fare-view-toggle'
 import { render } from '@/lib/test-utils'
 
 describe('FareViewToggle', () => {
@@ -27,6 +27,20 @@ describe('FareViewToggle', () => {
     )
     expect(getByRole('button', { name: '分段車費' }).getAttribute('aria-pressed')).toBe('false')
     expect(getByRole('button', { name: '按上車站' }).getAttribute('aria-pressed')).toBe('true')
+    unmount()
+  })
+})
+
+describe('HolidayFareToggle', () => {
+  it('toggles holiday fares and exposes its pressed state', () => {
+    const onChange = vi.fn()
+    const { getByRole, unmount } = render(
+      <HolidayFareToggle lang="en" enabled onChange={onChange} />
+    )
+    const button = getByRole('button', { name: 'Holiday fares' })
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(button)
+    expect(onChange).toHaveBeenCalledWith(false)
     unmount()
   })
 })

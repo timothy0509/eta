@@ -90,6 +90,154 @@ describe('RouteVariantSelect', () => {
     expect(queryByRole('listbox')).toBeNull()
     unmount()
   })
+
+  it('groups normal and special departures with a divider and special subtitles', () => {
+    const options: RouteControlOption[] = [
+      {
+        key: 'ctb|A26|O|1|1000459',
+        co: 'ctb',
+        bound: 'O',
+        serviceType: '1',
+        operators: ['ctb'],
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+        destination: {
+          en: 'Airport (Ground Transportation Centre)',
+          tc: '機場 (地面運輸中心)',
+          sc: '机场 (地面运输中心)',
+        },
+      },
+      {
+        key: 'ctb|A26|O|2|1000462',
+        co: 'ctb',
+        bound: 'O',
+        serviceType: '2',
+        operators: ['ctb'],
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+        destination: {
+          en: 'Airport (Ground Transportation Centre)',
+          tc: '機場 (地面運輸中心)',
+          sc: '机场 (地面运输中心)',
+        },
+        stopNote: { kind: 'via', stops: ['Cathay Pacific City'], total: 1 },
+      },
+      {
+        key: 'ctb|A26|O|4|1000463',
+        co: 'ctb',
+        bound: 'O',
+        serviceType: '4',
+        operators: ['ctb'],
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+        destination: {
+          en: 'Airport (Ground Transportation Centre)',
+          tc: '機場 (地面運輸中心)',
+          sc: '机场 (地面运输中心)',
+        },
+        stopNote: { kind: 'via', stops: ['Cathay Pacific City', 'AsiaWorld-Expo'], total: 2 },
+      },
+    ]
+
+    const { getByRole, getByText, unmount } = render(
+      <RouteVariantSelect
+        lang="en"
+        options={options}
+        currentKey={options[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(getByRole('button', { name: /Outbound Airport/ }))
+
+    expect(getByText('Normal departures')).not.toBeNull()
+    expect(getByText('Special departures')).not.toBeNull()
+    expect(getByRole('separator')).not.toBeNull()
+    expect(getByText('Via Cathay Pacific City')).not.toBeNull()
+    expect(getByText('Via Cathay Pacific City and AsiaWorld-Expo')).not.toBeNull()
+
+    const listbox = getByRole('listbox')
+    expect(listbox.parentElement?.className).toContain('w-max')
+    expect(listbox.parentElement?.className).not.toContain('--radix-popover-trigger-width')
+    const optionText = getByText('Via Cathay Pacific City and AsiaWorld-Expo')
+    expect(optionText.className).toContain('break-words')
+    expect(optionText.className).not.toContain('truncate')
+    unmount()
+  })
+
+  it('summarises long differences instead of listing every changed stop', () => {
+    const options: RouteControlOption[] = [
+      {
+        key: 'kmb|213X|O|1|8352',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '1',
+        operators: ['kmb'],
+        origin: { en: 'On Tai (South)', tc: '安泰(南)', sc: '安泰(南)' },
+        destination: { en: 'Tsim Sha Tsui (Circular)', tc: '尖沙咀(循環線)', sc: '尖沙咀(循环线)' },
+      },
+      {
+        key: 'kmb|213X|O|2|8643',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '2',
+        operators: ['kmb'],
+        origin: { en: 'On Tai (South)', tc: '安泰(南)', sc: '安泰(南)' },
+        destination: { en: 'Tsim Sha Tsui (Circular)', tc: '尖沙咀(循環線)', sc: '尖沙咀(循环线)' },
+        stopNote: {
+          kind: 'skips',
+          stops: ['Lok Wah South Estate', 'Amoy Gardens'],
+          total: 11,
+        },
+      },
+      {
+        key: 'kmb|213X|O|3|8644',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '3',
+        operators: ['kmb'],
+        origin: { en: 'On Tai (South)', tc: '安泰(南)', sc: '安泰(南)' },
+        destination: { en: 'Tsim Sha Tsui (Circular)', tc: '尖沙咀(循環線)', sc: '尖沙咀(循环线)' },
+        stopNote: { kind: 'skips', stops: ['Amoy Gardens', 'Lok Wah South Estate'], total: 2 },
+      },
+      {
+        key: 'kmb|213X|O|4|8645',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '4',
+        operators: ['kmb'],
+        origin: { en: 'On Tai (South)', tc: '安泰(南)', sc: '安泰(南)' },
+        destination: { en: 'Tsim Sha Tsui (Circular)', tc: '尖沙咀(循環線)', sc: '尖沙咀(循环线)' },
+        stopNote: {
+          kind: 'via',
+          stops: ['Stop A', 'Stop B'],
+          total: 5,
+        },
+      },
+      {
+        key: 'kmb|213X|O|5|8646',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '5',
+        operators: ['kmb'],
+        origin: { en: 'Park Central', tc: '將軍澳中心', sc: '将军澳中心' },
+        destination: { en: 'Tsim Sha Tsui (Circular)', tc: '尖沙咀(循環線)', sc: '尖沙咀(环线)' },
+        stopNote: { kind: 'origin', stops: ['Park Central'], total: 1 },
+      },
+    ]
+
+    const { getByRole, getByText, unmount } = render(
+      <RouteVariantSelect
+        lang="en"
+        options={options}
+        currentKey={options[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(getByRole('button', { name: /Outbound Tsim Sha Tsui/ }))
+
+    expect(getByText('Skips Lok Wah South Estate and Amoy Gardens plus 9 more')).not.toBeNull()
+    expect(getByText('Skips Amoy Gardens and Lok Wah South Estate')).not.toBeNull()
+    expect(getByText('Via Stop A and Stop B plus 3 more')).not.toBeNull()
+    expect(getByText('Departs from Park Central')).not.toBeNull()
+    unmount()
+  })
 })
 
 describe('RouteControlBar', () => {

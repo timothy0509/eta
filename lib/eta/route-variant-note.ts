@@ -1,0 +1,445 @@
+import { parseCtbStopNameCached } from '@/lib/eta/ctb-stop-street'
+import { haversineDistanceKm } from '@/lib/eta/geo'
+import { formatKmbRouteEndpointName, parseKmbStopNameCached } from '@/lib/eta/kmb-stop-name'
+import { normalizeOperator } from '@/lib/eta/operator-colors'
+import { pickLang } from '@/lib/eta/pick-lang'
+import { isKmbStop, type KmbStopSearchItem, type UiLanguage } from '@/lib/eta/types'
+
+export type RouteVariantViaSource = {
+  key: string
+  co: string
+  route: string
+  bound: string
+  serviceType: string
+  gtfsId?: string
+  operators?: string[]
+  origin: { en: string; tc: string; sc: string }
+}
+
+export type RouteVariantStopSource = {
+  co: string
+  route: string
+  bound: string
+  serviceType: string
+  gtfsId?: string
+  seq: number
+  stopId: string
+}
+
+export type RouteVariantStopNote = {
+  kind: 'via' | 'skips' | 'origin'
+  /** Up to MAX_NAMED_STOPS most-served changed stops, or one origin for 'origin'. */
+  stops: string[]
+  /** Total distinct changed stops, including the named ones. */
+  total: number
+}
+
+/** Max changed stops named in a note; the rest are folded into a count. */
+export const MAX_NAMED_STOPS = 2
+
+function stopNameKey(text: string): string {
+  return String(text ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+function stopLookupKey(params: {
+  co: string
+  route: string
+  bound: string
+  serviceType: string
+  gtfsId?: string
+}): string {
+  return [
+    normalizeOperator(params.co),
+    String(params.route ?? '')
+      .trim()
+      .toUpperCase(),
+    String(params.bound ?? '').trim(),
+    String(params.serviceType ?? '').trim(),
+    String(params.gtfsId ?? '').trim(),
+  ].join('|')
+}
+
+function hasUsableCoords(stop: KmbStopSearchItem): boolean {
+  return (
+    Number.isFinite(stop.lat) && Number.isFinite(stop.lng) && !(stop.lat === 0 && stop.lng === 0)
+  )
+}
+
+/** Stops in the same complex (e.g. an exhibition centre and its adjacent hotel) read as one place. */
+const NEARBY_STOP_RADIUS_KM = 0.4
+
+/** Keep the place name and drop the street suffix (e.g. "Cathay Pacific City, Scenic Road"). */
+function displayPlaceName(stop: KmbStopSearchItem, lang: UiLanguage): string {
+  const raw = pickLang({ en: stop.nameEn, tc: stop.nameTc, sc: stop.nameSc }, lang).trim()
+  if (!raw) return ''
+  if (isKmbStop(stop)) {
+    return parseKmbStopNameCached(raw, { isKmb: true, lang }).name.trim()
+  }
+  return parseCtbStopNameCached(raw).name.trim()
+}
+
+function collectVariantStops(
+  rowsByVariant: Map<string, Array<{ seq: number; stopId: string }>>,
+  variant: RouteVariantViaSource
+): string[] {
+  const cos = Array.from(
+    new Set([variant.co, ...(variant.operators ?? [])].map((co) => normalizeOperator(co)))
+  )
+  for (const co of cos) {
+    const rows = rowsByVariant.get(
+      stopLookupKey({
+        co,
+        route: variant.route,
+        bound: variant.bound,
+        serviceType: variant.serviceType,
+        gtfsId: variant.gtfsId,
+      })
+    )
+    if (rows && rows.length > 0) return rows.map((row) => row.stopId)
+  }
+  return []
+}
+
+type StopCandidate = {
+  name: string
+  score: number
+  order: number
+}
+
+function collectStopCandidates(params: {
+  stopIds: string[]
+  stopsById: Map<string, KmbStopSearchItem>
+  routeCounts: Map<string, number>
+  lang: UiLanguage
+  clusterNearby: boolean
+}): StopCandidate[] {
+  const { stopIds, stopsById, routeCounts, lang, clusterNearby } = params
+  const candidates: StopCandidate[] = []
+  const seenNames = new Set<string>()
+  let lastKeptStop: KmbStopSearchItem | null = null
+  let lastCandidate: StopCandidate | null = null
+  for (const stopId of stopIds) {
+    const stop = stopsById.get(stopId)
+    if (!stop) continue
+    const name = displayPlaceName(stop, lang)
+    const normalizedName = stopNameKey(name)
+    if (!name || !normalizedName || seenNames.has(normalizedName)) continue
+    const score = routeCounts.get(stopId) ?? 0
+    if (
+      clusterNearby &&
+      lastKeptStop &&
+      lastCandidate &&
+      hasUsableCoords(lastKeptStop) &&
+      hasUsableCoords(stop) &&
+      haversineDistanceKm(lastKeptStop, stop) <= NEARBY_STOP_RADIUS_KM
+    ) {
+      lastCandidate.score = Math.max(lastCandidate.score, score)
+      continue
+    }
+    const candidate: StopCandidate = { name, score, order: candidates.length }
+    seenNames.add(normalizedName)
+    candidates.push(candidate)
+    lastKeptStop = stop
+    lastCandidate = candidate
+  }
+  return candidates
+}
+
+function summarizeCandidates(candidates: StopCandidate[]): { stops: string[]; total: number } {
+  const ranked = [...candidates].sort((a, b) => b.score - a.score || a.order - b.order)
+  const selected = ranked.slice(0, MAX_NAMED_STOPS).sort((a, b) => a.order - b.order)
+  return {
+    stops: selected.map((candidate) => candidate.name),
+    total: candidates.length,
+  }
+}
+
+function commonSuffixLength(a: string[], b: string[]): number {
+  let aIndex = a.length - 1
+  let bIndex = b.length - 1
+  let count = 0
+  while (aIndex >= 0 && bIndex >= 0 && a[aIndex] === b[bIndex]) {
+    count += 1
+    aIndex -= 1
+    bIndex -= 1
+  }
+  return count
+}
+
+type NormalStopSet = {
+  bound: string
+  stops: string[]
+  origin: { en: string; tc: string; sc: string }
+}
+
+/**
+ * Detect a special that differs only in its starting prefix and then follows
+ * the normal route to the same end (e.g. 96, 290A, KMB 16, CTB 18X):
+ * - the shared suffix must contain at least two stops, and
+ * - the differing prefixes must not share stops, so a mid-route diversion
+ *   followed by a later rejoin is not mistaken for an origin change.
+ */
+function findOriginOnlyStart(params: {
+  specialStops: string[]
+  bound: string
+  normals: NormalStopSet[]
+}): NormalStopSet | null {
+  const { specialStops, bound, normals } = params
+  if (specialStops.length < 2) return null
+  for (const normal of normals) {
+    if (normal.bound !== bound || normal.stops.length < 2) continue
+    const suffixLength = commonSuffixLength(normal.stops, specialStops)
+    if (suffixLength < 2) continue
+    const specialPrefixLength = specialStops.length - suffixLength
+    const normalPrefixLength = normal.stops.length - suffixLength
+    if (specialPrefixLength === 0 && normalPrefixLength === 0) continue
+    if (specialPrefixLength > 0 && normalPrefixLength > 0) {
+      const normalPrefix = new Set(normal.stops.slice(0, normalPrefixLength))
+      let overlaps = false
+      for (let index = 0; index < specialPrefixLength; index += 1) {
+        if (normalPrefix.has(specialStops[index]!)) {
+          overlaps = true
+          break
+        }
+      }
+      if (overlaps) continue
+    }
+    return normal
+  }
+  return null
+}
+
+const stopRouteCountsCache = new WeakMap<RouteVariantStopSource[], Map<string, number>>()
+
+/** Distinct routes serving each stop id, computed once per full route-stop table. */
+function getStopRouteCounts(routeStops: RouteVariantStopSource[]): Map<string, number> {
+  const cached = stopRouteCountsCache.get(routeStops)
+  if (cached) return cached
+  const routesByStop = new Map<string, Set<string>>()
+  for (const row of routeStops) {
+    const stopId = String(row.stopId ?? '').trim()
+    if (!stopId) continue
+    let routes = routesByStop.get(stopId)
+    if (!routes) {
+      routes = new Set()
+      routesByStop.set(stopId, routes)
+    }
+    routes.add(
+      [
+        normalizeOperator(row.co),
+        String(row.route ?? '')
+          .trim()
+          .toUpperCase(),
+        String(row.gtfsId ?? '').trim(),
+      ].join('|')
+    )
+  }
+  const counts = new Map<string, number>()
+  for (const [stopId, routes] of routesByStop) counts.set(stopId, routes.size)
+  stopRouteCountsCache.set(routeStops, counts)
+  return counts
+}
+
+export type RouteVariantNoteParams = {
+  variants: RouteVariantViaSource[]
+  routeStops: RouteVariantStopSource[]
+  stopsById: Map<string, KmbStopSearchItem>
+  lang: UiLanguage
+}
+
+/**
+ * Derive a concise stop-difference note for special variants:
+ * - different starting prefix only (later start or different start stops, same ending suffix):
+ *   say where it departs from
+ * - fewer stops than the same-termini normal: rank skipped stops (express/short variants)
+ * - otherwise: rank added places, collapsing nearby stops and duplicates
+ * At most two most-served changed stops are named; the remaining count stays
+ * as a number on the note.
+ */
+export function computeRouteVariantStopNotes(
+  params: RouteVariantNoteParams
+): Map<string, RouteVariantStopNote> {
+  const { variants, routeStops, stopsById, lang } = params
+  const out = new Map<string, RouteVariantStopNote>()
+  if (variants.length === 0 || routeStops.length === 0) return out
+
+  const route = String(variants[0]?.route ?? '')
+    .trim()
+    .toUpperCase()
+  if (!route) return out
+
+  const rowsByVariant = new Map<string, Array<{ seq: number; stopId: string }>>()
+  for (const row of routeStops) {
+    if (
+      String(row.route ?? '')
+        .trim()
+        .toUpperCase() !== route
+    ) {
+      continue
+    }
+    const key = stopLookupKey(row)
+    const list = rowsByVariant.get(key)
+    const entry = { seq: Number(row.seq), stopId: String(row.stopId ?? '').trim() }
+    if (list) list.push(entry)
+    else rowsByVariant.set(key, [entry])
+  }
+  for (const list of rowsByVariant.values()) list.sort((a, b) => a.seq - b.seq)
+
+  const normalByTermini = new Map<string, NormalStopSet[]>()
+  const normalByLastStop = new Map<string, NormalStopSet[]>()
+  const specials: Array<{
+    key: string
+    co: string
+    bound: string
+    stops: string[]
+    origin: { en: string; tc: string; sc: string }
+  }> = []
+  for (const variant of variants) {
+    const stops = collectVariantStops(rowsByVariant, variant)
+    if (stops.length < 2) continue
+    const first = stops[0]!
+    const last = stops[stops.length - 1]!
+    const terminiKey = `${first}|${last}`
+    const entry: NormalStopSet = {
+      bound: String(variant.bound ?? '').trim(),
+      stops,
+      origin: variant.origin,
+    }
+    if (String(variant.serviceType ?? '').trim() === '1') {
+      const normals = normalByTermini.get(terminiKey)
+      if (normals) normals.push(entry)
+      else normalByTermini.set(terminiKey, [entry])
+      const lastNormals = normalByLastStop.get(last)
+      if (lastNormals) lastNormals.push(entry)
+      else normalByLastStop.set(last, [entry])
+    } else {
+      specials.push({
+        key: variant.key,
+        co: variant.co,
+        bound: entry.bound,
+        stops,
+        origin: variant.origin,
+      })
+    }
+  }
+
+  for (const special of specials) {
+    const first = special.stops[0]!
+    const last = special.stops[special.stops.length - 1]!
+    const exactNormals = normalByTermini.get(`${first}|${last}`)
+    if (!exactNormals || exactNormals.length === 0) {
+      const matchedNormal = findOriginOnlyStart({
+        specialStops: special.stops,
+        bound: special.bound,
+        normals: normalByLastStop.get(last) ?? [],
+      })
+      if (matchedNormal) {
+        const originName = formatKmbRouteEndpointName(pickLang(special.origin, lang), {
+          co: special.co,
+          lang,
+        }).trim()
+        const normalOriginName = formatKmbRouteEndpointName(pickLang(matchedNormal.origin, lang), {
+          co: special.co,
+          lang,
+        }).trim()
+        let displayOrigin = originName
+        // Upstream sometimes leaves the special origin identical to the main
+        // route even when the stop sequence starts elsewhere (e.g. CTB 18X).
+        if (!displayOrigin || displayOrigin === normalOriginName) {
+          const originStop = stopsById.get(first)
+          displayOrigin = originStop ? displayPlaceName(originStop, lang) : ''
+        }
+        if (displayOrigin) {
+          out.set(special.key, { kind: 'origin', stops: [displayOrigin], total: 1 })
+        }
+      }
+      continue
+    }
+    const normal = exactNormals.find((item) => item.bound === special.bound) ?? exactNormals[0]!
+    const normalSet = new Set(normal.stops)
+    const specialSet = new Set(special.stops)
+    const skippedIds = normal.stops.filter((stopId) => !specialSet.has(stopId))
+    const addedIds = special.stops.filter((stopId) => !normalSet.has(stopId))
+    const routeCounts = getStopRouteCounts(routeStops)
+
+    if (special.stops.length < normal.stops.length) {
+      const skippedCandidates = collectStopCandidates({
+        stopIds: skippedIds,
+        stopsById,
+        routeCounts,
+        lang,
+        clusterNearby: false,
+      })
+      if (skippedCandidates.length > 0) {
+        out.set(special.key, { kind: 'skips', ...summarizeCandidates(skippedCandidates) })
+        continue
+      }
+    }
+
+    const addedCandidates = collectStopCandidates({
+      stopIds: addedIds,
+      stopsById,
+      routeCounts,
+      lang,
+      clusterNearby: true,
+    })
+    if (addedCandidates.length > 0) {
+      out.set(special.key, { kind: 'via', ...summarizeCandidates(addedCandidates) })
+    }
+  }
+
+  return out
+}
+
+type NoteCacheEntry = {
+  stopsById: Map<string, KmbStopSearchItem>
+  lang: UiLanguage
+  variantsKey: string
+  result: Map<string, RouteVariantStopNote>
+}
+
+const noteCache = new WeakMap<RouteVariantStopSource[], NoteCacheEntry[]>()
+
+function variantsCacheKey(variants: RouteVariantViaSource[]): string {
+  return variants
+    .map((variant) =>
+      [
+        variant.key,
+        variant.co,
+        variant.bound,
+        variant.serviceType,
+        variant.gtfsId ?? '',
+        variant.operators?.join(',') ?? '',
+        variant.origin.en,
+        variant.origin.tc,
+        variant.origin.sc,
+      ].join('|')
+    )
+    .join('\n')
+}
+
+/**
+ * Cached wrapper around computeRouteVariantStopNotes. The stop-name parsing
+ * and comparison run once per route data set, variant set, and language, then
+ * reopenings reuse the Map instead of re-parsing the route's stops.
+ */
+export function getRouteVariantStopNotesCached(
+  params: RouteVariantNoteParams
+): Map<string, RouteVariantStopNote> {
+  const { variants, routeStops, stopsById, lang } = params
+  if (variants.length === 0 || routeStops.length === 0) return new Map()
+  const variantsKey = variantsCacheKey(variants)
+  const entries = noteCache.get(routeStops) ?? []
+  const hit = entries.find(
+    (entry) =>
+      entry.stopsById === stopsById && entry.lang === lang && entry.variantsKey === variantsKey
+  )
+  if (hit) return hit.result
+  const result = computeRouteVariantStopNotes(params)
+  entries.push({ stopsById, lang, variantsKey, result })
+  noteCache.set(routeStops, entries)
+  return result
+}

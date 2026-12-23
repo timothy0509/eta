@@ -19,6 +19,7 @@ import type {
 import { isLanguageSupported } from '@/lib/eta/types'
 import { clearKmbStopNameCache } from '@/lib/eta/kmb-stop-name'
 import { getMtrLineName } from '@/lib/eta/line-colors'
+import { disableBrowserPageZoom } from '@/lib/eta/page-zoom'
 import { pickLangZh } from '@/lib/eta/pick-lang'
 import { initWebVitalsSampler } from '@/lib/eta/perf'
 import { registerServiceWorker } from '@/lib/eta/sw-register'
@@ -332,6 +333,8 @@ export default function HomeClient() {
       .catch(() => {})
     registerServiceWorker()
   }, [])
+
+  React.useEffect(() => disableBrowserPageZoom(), [])
 
   React.useEffect(() => {
     if (isLanguageSupported(mode, lang)) return

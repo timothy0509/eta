@@ -402,6 +402,156 @@ describe('computeRouteVariantStopNotes', () => {
     })
   })
 
+  it('counts each route once even when multiple service variants serve a stop', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('N1', 'Main Origin', '主起點', 22.3, 114.0),
+      stopInfo('N6', 'Main Destination', '主終點', 22.35, 114.0),
+      stopInfo('M3', 'Extra Three', '加三', 22.31, 114.02),
+      stopInfo('M4', 'Extra Four', '加四', 22.32, 114.02),
+      stopInfo('M5', 'Extra Five', '加五', 22.33, 114.02),
+    ])
+    const normalVariant = variant({
+      key: 'normal',
+      co: 'kmb',
+      route: 'V1',
+      gtfsId: '1',
+      operators: ['kmb'],
+    })
+    const specialVariant = variant({
+      key: 'special',
+      co: 'kmb',
+      route: 'V1',
+      serviceType: '2',
+      gtfsId: '2',
+      operators: ['kmb'],
+    })
+    const routeRow = (stopId: string, route: string, serviceType = '1', gtfsId = '') => ({
+      co: 'kmb',
+      route,
+      bound: 'O',
+      serviceType,
+      gtfsId,
+      seq: 1,
+      stopId,
+    })
+    const routeStops = [
+      ...['N1', 'N6'].map((stopId) => routeRow(stopId, 'V1', '1', '1')),
+      ...['N1', 'M3', 'M4', 'M5', 'N6'].map((stopId) => routeRow(stopId, 'V1', '2', '2')),
+      // Four service variants of A1 count as one route.
+      ...[1, 2, 3, 4].map((variantIndex) =>
+        routeRow('M3', 'A1', String(variantIndex), `a${variantIndex}`)
+      ),
+      routeRow('M4', 'B1'),
+      routeRow('M4', 'C1'),
+      routeRow('M5', 'D1'),
+      routeRow('M5', 'E1'),
+      routeRow('M5', 'F1'),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants: [normalVariant, specialVariant],
+      routeStops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'via',
+      stops: ['Extra Four', 'Extra Five'],
+      total: 3,
+    })
+  })
+
+  it('skips the note when only the opposite bound normal matches the termini', () => {
+    const variants = [
+      variant({ key: 'normal', bound: 'I' }),
+      variant({ key: 'special', bound: 'O', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const routeStops = [
+      ...NORMAL_STOPS.map((stopId, index) => ({
+        co: 'ctb',
+        route: 'A26',
+        bound: 'I',
+        serviceType: '1',
+        gtfsId: '1000459',
+        seq: index + 1,
+        stopId,
+      })),
+      ...['001792', '001725', '001844', '003550', '001837'].map((stopId, index) => ({
+        co: 'ctb',
+        route: 'A26',
+        bound: 'O',
+        serviceType: '2',
+        gtfsId: '1000462',
+        seq: index + 1,
+        stopId,
+      })),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops,
+      stopsById: STOPS_BY_ID,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toBeUndefined()
+  })
+
+  it('clusters nearby skipped stops like added stops', () => {
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'express', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const routeStops = [
+      ...rowsForService('1', ['001792', '001725', '002672', '003304', '001837']),
+      ...rowsForService('2', ['001792', '001837']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops,
+      stopsById: STOPS_BY_ID,
+      lang: 'en',
+    })
+
+    expect(result.get('express')).toEqual({
+      kind: 'skips',
+      stops: ['Tung Chung', 'AsiaWorld-Expo'],
+      total: 2,
+    })
+  })
+
+  it('falls back to a partner operator when primary operator stops are missing', () => {
+    const variants = [
+      variant({ key: 'normal', co: 'kmb', operators: ['kmb', 'ctb'] }),
+      variant({
+        key: 'special',
+        co: 'kmb',
+        operators: ['kmb', 'ctb'],
+        serviceType: '2',
+        gtfsId: '1000462',
+      }),
+    ]
+    const routeStops = [
+      ...rowsForService('1', NORMAL_STOPS),
+      ...rowsForService('2', ['001792', '001725', '001844', '003550', '001837']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops,
+      stopsById: STOPS_BY_ID,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'via',
+      stops: ['Cathay Pacific City'],
+      total: 1,
+    })
+  })
+
   it('reports where a special departs from when only its start differs', () => {
     const variants = [
       variant({ key: 'normal' }),

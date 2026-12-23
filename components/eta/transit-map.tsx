@@ -426,6 +426,8 @@ export function TransitMap({
   const lastAppliedZoomRef = React.useRef<number | null>(null)
   const lastFitKeyRef = React.useRef<string | null>(null)
   const lastFocusRef = React.useRef<{ lat: number; lng: number; zoom?: number } | null>(null)
+  const scrollZoomPinnedRef = React.useRef(false)
+  const scrollZoomFromPinchRef = React.useRef(false)
   const onMarkerClickRef = React.useRef(onMarkerClick)
   React.useEffect(() => {
     onMarkerClickRef.current = onMarkerClick
@@ -439,6 +441,8 @@ export function TransitMap({
     let cancelled = false
     let resizeObserver: ResizeObserver | null = null
     let raf = 0
+    let wheelTarget: HTMLElement | null = null
+    let handleWheelCapture: ((event: WheelEvent) => void) | null = null
     markPerf('map:mount-start')
 
     async function init() {
@@ -491,6 +495,27 @@ export function TransitMap({
         style: styleSpec,
       })
       mapRef.current = map
+
+      // Pinch-to-zoom arrives as a ctrl+wheel event. Enable scrollZoom for it
+      // before MapLibre's own wheel handler runs so the map zooms and the
+      // browser does not zoom the page. The enablement is temporary: a normal
+      // wheel event puts scrollZoom back off unless the map was clicked.
+      const wheelCapture = (event: WheelEvent) => {
+        if (event.ctrlKey) {
+          if (!scrollZoomPinnedRef.current && !scrollZoomFromPinchRef.current) {
+            scrollZoomFromPinchRef.current = true
+            map.scrollZoom.enable()
+          }
+          return
+        }
+        if (scrollZoomFromPinchRef.current) {
+          scrollZoomFromPinchRef.current = false
+          map.scrollZoom.disable()
+        }
+      }
+      handleWheelCapture = wheelCapture
+      wheelTarget = container
+      container.addEventListener('wheel', wheelCapture, { capture: true, passive: true })
 
       map.on('error', (event) => {
         const detail = event && event.error ? String(event.error.message || event.error) : 'unknown'
@@ -547,6 +572,9 @@ export function TransitMap({
     return () => {
       cancelled = true
       cancelAnimationFrame(raf)
+      if (handleWheelCapture) {
+        wheelTarget?.removeEventListener('wheel', handleWheelCapture, { capture: true })
+      }
       resizeObserver?.disconnect()
       mapRef.current?.remove()
       mapRef.current = null
@@ -654,10 +682,14 @@ export function TransitMap({
   }, [fitPaddingKey, fitPaddingOptions, focusPoint, mapReady])
 
   const handlePointerDown = React.useCallback(() => {
+    scrollZoomPinnedRef.current = true
+    scrollZoomFromPinchRef.current = false
     mapRef.current?.scrollZoom.enable()
   }, [])
 
   const handleMouseLeave = React.useCallback(() => {
+    scrollZoomPinnedRef.current = false
+    scrollZoomFromPinchRef.current = false
     mapRef.current?.scrollZoom.disable()
   }, [])
 

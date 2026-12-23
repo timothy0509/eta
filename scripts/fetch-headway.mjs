@@ -88,13 +88,11 @@
  *   and PTRAM, and rows with empty route_short_name, are skipped.
  * - ROUTE is the uppercased route_short_name. bound comes from the TD trip_id
  *   second segment (1 -> O, 2 -> I). serviceType is the app variant's own
- *   service type: trips whose first stop lands near exactly one app variant
- *   first stop (same co/route, within 50 m with 200 m daylight to the
- *   runner-up) accumulate into that variant's key only, so each timetable
- *   pill shows exactly its own trips. Unassigned trips stay in the merged
- *   serviceType "1" key, which doubles as the fallback.
- *   TD and app bound conventions can disagree on specials, so matching
- *   spans every bound and the app bound wins in emitted keys.
+ *   service type: TD trips are matched to the app variant sharing their
+ *   gtfsId and direction (or unique first-stop proximity when no app row
+ *   carries that gtfsId), so every timetable pill shows exactly its own
+ *   trips. When TD and app bound conventions disagree on a one-way special,
+ *   the single gtfsId match wins and the app bound is emitted in the key.
  *   The lookup MUST fall back to serviceType "1" when an exact key misses.
  * - Day keys follow the calendar.txt weekday bitmasks individually: Monday
  *   feeds "monday", Tuesday "tuesday", and so on through "sunday". Services
@@ -131,6 +129,7 @@ import {
   DAY_TYPES,
   expandFoldedWeekdays,
 } from './headway-days.mjs'
+import { resolveAppVariantKey, buildAppVariantIndex } from './headway-variants.mjs'
 import { buildRouteHolidayMappings, mapFareTableToHoliday } from './holiday-fares.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -1037,77 +1036,34 @@ function buildSnapshot(files, appStops) {
   }
 
   const appStopMap = appStops?.stops ?? null
-  // App route variants from hk-bus-eta, keyed by co|ROUTE: every
-  // (bound, serviceType, first-stop coordinate) triple. Special workings
-  // (peak-only branches, short workings) are first-class variants here with
-  // their own serviceType, while TD GTFS merges them under one route_id
-  // family. TD and app bound conventions can disagree on specials, so
-  // matching spans every bound and the app bound wins in emitted keys.
-  const appVariantIndex = new Map()
-  for (const entry of appStops?.routes ?? []) {
-    if (!entry || typeof entry.route !== 'string') continue
-    const short = entry.route.toUpperCase()
-    if (!short || !entry.co || !entry.bound || !entry.stops) continue
-    for (const rawCo of entry.co) {
-      const up = String(rawCo ?? '').toUpperCase()
-      let co = AGENCY_TO_CO[up] ?? String(rawCo ?? '').toLowerCase()
-      // The upstream db files LWB routes under "kmb"; mirror the app's
-      // operator split so serviceType matching still resolves them.
-      if (co === 'kmb' && lwbShortNames.has(short)) co = 'lwb'
-      if (!co) continue
-      const boundKey = entry.bound[rawCo] ?? entry.bound[co]
-      if (boundKey !== 'I' && boundKey !== 'O') continue
-      const firstId = entry.stops[rawCo]?.[0] ?? entry.stops[co]?.[0]
-      const coords = firstId !== undefined ? appStopMap?.get(String(firstId).trim()) : undefined
-      if (!coords) continue
-      const key = `${co}|${short}`
-      let list = appVariantIndex.get(key)
-      if (!list) {
-        list = []
-        appVariantIndex.set(key, list)
-      }
-      const serviceType = String(entry.serviceType ?? '')
-      if (!list.some((c) => c.serviceType === serviceType && c.bound === boundKey)) {
-        list.push({ serviceType, bound: boundKey, flat: coords.lat, flng: coords.lng })
-      }
-    }
-  }
+  // App route variants from hk-bus-eta, keyed by co|ROUTE. Special workings
+  // are first-class app variants with their own serviceType and gtfsId,
+  // while TD GTFS can merge or split them under route_ids. Match by gtfsId
+  // first so variants sharing a first stop stay separate.
+  const appVariantIndex = buildAppVariantIndex(appStops?.routes ?? [], appStopMap, {
+    lwbShortNames,
+    agencyToCo: AGENCY_TO_CO,
+  })
 
-  // Assign a TD trip to an app variant key via first-stop proximity: the
-  // trip's first TD stop must land near exactly one candidate variant's
-  // first stop. Returns a full variant key or null (merged entry only).
-  // Trips assigned to serviceType "1" (or single-candidate groups) need no
-  // extra entry, so only cross-serviceType splits are returned.
-  const ASSIGN_RADIUS_M = 50
-  const ASSIGN_MARGIN_M = 200
   let assignedTrips = 0
   let ambiguousTrips = 0
-  const assignVariantKey = (co, short, tdFirstStopId) => {
-    const cands = appVariantIndex.get(`${co}|${short}`)
-    if (!cands || cands.length < 2) return null
-    const coords = tdFirstStopId !== undefined ? stopCoords.get(tdFirstStopId) : undefined
-    if (!coords) return null
-    let best = null
-    let second = null
-    for (const c of cands) {
-      const d = approxMeters(coords[0], coords[1], c.flat, c.flng)
-      if (best === null || d < best.d) {
-        second = best
-        best = { d, c }
-      } else if (second === null || d < second.d) {
-        second = { d, c }
-      }
-    }
-    if (!best || best.d > ASSIGN_RADIUS_M) return null
-    if (second && second.d - best.d < ASSIGN_MARGIN_M) {
+  const assignVariantKey = (co, short, routeId, bound, tdFirstStopId) => {
+    const result = resolveAppVariantKey(appVariantIndex.get(`${co}|${short}`), {
+      co,
+      short,
+      routeId,
+      tdBound: bound,
+      firstStopId: tdFirstStopId,
+      stopCoords,
+    })
+    if (result.candidate) {
+      if (result.candidate.serviceType !== '1') assignedTrips += 1
+    } else if (result.reason === 'ambiguous') {
       ambiguousTrips += 1
-      return null
     }
-    if (best.c.serviceType === '1') return null
-    assignedTrips += 1
-    return `${co}|${short}|${best.c.bound}|${best.c.serviceType}`
+    return result.key
   }
-  // trip_id|co -> assigned variant key (or null) for the frequencies pass.
+  // trip_id|co -> assigned variant key for the frequencies pass.
   const tripAssign = new Map()
 
   let tripsUnknownService = 0
@@ -1144,13 +1100,11 @@ function buildSnapshot(files, appStops) {
     const stopSet = tripStops.get(t.trip_id)
     const pattern = stopSet ? [...stopSet].sort().join(',') : ''
     for (const co of info.coList) {
-      const mergedKey = `${co}|${info.short}|${bound}|1`
-      const extraKey = assignVariantKey(co, info.short, originStop)
-      tripAssign.set(`${t.trip_id}|${co}`, extraKey && extraKey !== mergedKey ? extraKey : null)
-      // Trips confidently assigned to another service type leave the merged
-      // entry: each timetable pill shows exactly its own trips.
-      const targetKeys = extraKey && extraKey !== mergedKey ? [extraKey] : [mergedKey]
-      for (const key of targetKeys) {
+      const targetKey = assignVariantKey(co, info.short, t.route_id, bound, originStop)
+      tripAssign.set(`${t.trip_id}|${co}`, targetKey)
+      // Each trip contributes only to its own variant: each timetable pill
+      // shows exactly its own trips, with no cross-variant leakage.
+      for (const key of [targetKey]) {
         const variant = getVariant(key)
         variant.src.add(t.route_id)
         addTripSpan(variant, days, dep)
@@ -1211,9 +1165,8 @@ function buildSnapshot(files, appStops) {
     }
     for (const co of info.coList) {
       const mergedKey = `${co}|${info.short}|${bound}|1`
-      const extraKey = tripAssign.get(`${f.trip_id}|${co}`)
-      const targetKeys = extraKey && extraKey !== mergedKey ? [extraKey] : [mergedKey]
-      for (const key of targetKeys) {
+      const targetKey = tripAssign.get(`${f.trip_id}|${co}`) ?? mergedKey
+      for (const key of [targetKey]) {
         const variant = getVariant(key)
         variant.src.add(resolved.routeId)
         if (!variant.freqRids) variant.freqRids = new Set()

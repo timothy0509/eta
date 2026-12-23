@@ -22,6 +22,9 @@ export type RouteVariantStopSource = {
   bound: string
   serviceType: string
   gtfsId?: string
+  region?: string
+  operators?: string[]
+  routeGroupKey?: string
   seq: number
   stopId: string
 }
@@ -114,9 +117,8 @@ function collectStopCandidates(params: {
   stopsById: Map<string, KmbStopSearchItem>
   routeCounts: Map<string, number>
   lang: UiLanguage
-  clusterNearby: boolean
 }): StopCandidate[] {
-  const { stopIds, stopsById, routeCounts, lang, clusterNearby } = params
+  const { stopIds, stopsById, routeCounts, lang } = params
   const candidates: StopCandidate[] = []
   const seenNames = new Set<string>()
   let lastKeptStop: KmbStopSearchItem | null = null
@@ -129,7 +131,6 @@ function collectStopCandidates(params: {
     if (!name || !normalizedName || seenNames.has(normalizedName)) continue
     const score = routeCounts.get(stopId) ?? 0
     if (
-      clusterNearby &&
       lastKeptStop &&
       lastCandidate &&
       hasUsableCoords(lastKeptStop) &&
@@ -214,6 +215,29 @@ function findOriginOnlyStart(params: {
 
 const stopRouteCountsCache = new WeakMap<RouteVariantStopSource[], Map<string, number>>()
 
+/**
+ * Route identity for stop popularity: one route counts once regardless of how
+ * many service types, bounds or gtfs variants it has, while operators and
+ * regional route families stay distinct.
+ */
+function routeServingKey(row: RouteVariantStopSource): string {
+  const route = String(row.route ?? '')
+    .trim()
+    .toUpperCase()
+  const groupKey = String(row.routeGroupKey ?? '').trim()
+  if (groupKey) return `jointroute:${groupKey}`
+  const operators = Array.from(
+    new Set(
+      (row.operators && row.operators.length > 0 ? row.operators : [row.co])
+        .map((co) => normalizeOperator(co))
+        .filter(Boolean)
+    )
+  ).sort()
+  const region = String(row.region ?? '').trim()
+  if (operators.length > 1) return `joint:${operators.join('+')}|${route}|${region}`
+  return `${operators[0] ?? normalizeOperator(row.co)}|${route}|${region}`
+}
+
 /** Distinct routes serving each stop id, computed once per full route-stop table. */
 function getStopRouteCounts(routeStops: RouteVariantStopSource[]): Map<string, number> {
   const cached = stopRouteCountsCache.get(routeStops)
@@ -227,15 +251,7 @@ function getStopRouteCounts(routeStops: RouteVariantStopSource[]): Map<string, n
       routes = new Set()
       routesByStop.set(stopId, routes)
     }
-    routes.add(
-      [
-        normalizeOperator(row.co),
-        String(row.route ?? '')
-          .trim()
-          .toUpperCase(),
-        String(row.gtfsId ?? '').trim(),
-      ].join('|')
-    )
+    routes.add(routeServingKey(row))
   }
   const counts = new Map<string, number>()
   for (const [stopId, routes] of routesByStop) counts.set(stopId, routes.size)
@@ -358,7 +374,8 @@ export function computeRouteVariantStopNotes(
       }
       continue
     }
-    const normal = exactNormals.find((item) => item.bound === special.bound) ?? exactNormals[0]!
+    const normal = exactNormals.find((item) => item.bound === special.bound)
+    if (!normal) continue
     const normalSet = new Set(normal.stops)
     const specialSet = new Set(special.stops)
     const skippedIds = normal.stops.filter((stopId) => !specialSet.has(stopId))
@@ -371,7 +388,6 @@ export function computeRouteVariantStopNotes(
         stopsById,
         routeCounts,
         lang,
-        clusterNearby: false,
       })
       if (skippedCandidates.length > 0) {
         out.set(special.key, { kind: 'skips', ...summarizeCandidates(skippedCandidates) })
@@ -384,7 +400,6 @@ export function computeRouteVariantStopNotes(
       stopsById,
       routeCounts,
       lang,
-      clusterNearby: true,
     })
     if (addedCandidates.length > 0) {
       out.set(special.key, { kind: 'via', ...summarizeCandidates(addedCandidates) })

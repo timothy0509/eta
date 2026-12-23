@@ -161,67 +161,67 @@ export function RouteVariantSelect<T extends RouteControlOption>({
           collisionPadding={8}
           className="bg-surface-container-low text-on-surface w-max max-w-[min(28rem,calc(100vw-1.5rem))] min-w-52 rounded-2xl border border-[var(--outline-variant)]/20 p-1.5 shadow-xl"
         >
-          <ul role="listbox" aria-label={t('common.route')} className="max-h-80 overflow-y-auto">
+          <div role="listbox" aria-label={t('common.route')} className="max-h-80 overflow-y-auto">
             {groups.map((group, groupIndex) => (
-              <React.Fragment key={group.key}>
-                {groupIndex > 0 ? (
-                  <li
-                    role="separator"
-                    className="mx-1 my-1.5 border-t border-[var(--outline-variant)]/20"
-                  />
-                ) : null}
+              <div
+                key={group.key}
+                role="group"
+                aria-label={group.label}
+                className={cn(
+                  groupIndex > 0 && 'mt-1.5 border-t border-[var(--outline-variant)]/20 pt-1.5'
+                )}
+              >
                 {showGroupHeadings ? (
-                  <li
-                    role="presentation"
+                  <div
+                    aria-hidden="true"
                     className="text-on-surface-variant m3-label-md px-3 pt-1.5 pb-1 font-semibold"
                   >
                     {group.label}
-                  </li>
+                  </div>
                 ) : null}
                 {group.options.map((option) => {
                   const selected = option.key === current.key
                   const suffix = suffixLabel(option, showOperator)
                   const via = stopNoteLabel(option.stopNote, lang, tWithParams)
                   return (
-                    <li key={option.key}>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        title={optionTitle(option, lang, t, showOperator)}
-                        onClick={() => {
-                          onSelect(option)
-                          setOpen(false)
-                        }}
-                        className={cn(
-                          'ui-press flex min-h-[44px] w-full items-center gap-1.5 rounded-xl px-3 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
-                          selected
-                            ? 'bg-primary-container text-on-primary-container'
-                            : 'hover:bg-[var(--surface-container)]'
-                        )}
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="m3-label-lg block break-words">
-                            {directionLabel(option.bound, t)}{' '}
-                            <span className="font-normal">{destinationLabel(option, lang)}</span>
-                            {suffix ? (
-                              <span className="m3-label-md opacity-80"> {suffix}</span>
-                            ) : null}
-                          </span>
-                          {via ? (
-                            <span className="m3-label-md mt-0.5 block break-words opacity-75">
-                              {via}
-                            </span>
+                    <button
+                      key={option.key}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      title={optionTitle(option, lang, t, showOperator)}
+                      onClick={() => {
+                        onSelect(option)
+                        setOpen(false)
+                      }}
+                      className={cn(
+                        'ui-press flex min-h-[44px] w-full items-center gap-1.5 rounded-xl px-3 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
+                        selected
+                          ? 'bg-primary-container text-on-primary-container'
+                          : 'hover:bg-[var(--surface-container)]'
+                      )}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="m3-label-lg block break-words">
+                          {directionLabel(option.bound, t)}{' '}
+                          <span className="font-normal">{destinationLabel(option, lang)}</span>
+                          {suffix ? (
+                            <span className="m3-label-md opacity-80"> {suffix}</span>
                           ) : null}
                         </span>
-                        {selected ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
-                      </button>
-                    </li>
+                        {via ? (
+                          <span className="m3-label-md mt-0.5 block break-words opacity-75">
+                            {via}
+                          </span>
+                        ) : null}
+                      </span>
+                      {selected ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
+                    </button>
                   )
                 })}
-              </React.Fragment>
+              </div>
             ))}
-          </ul>
+          </div>
         </PopoverContent>
       )}
     </Popover>

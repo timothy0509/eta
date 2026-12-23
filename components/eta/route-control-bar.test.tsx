@@ -146,9 +146,11 @@ describe('RouteVariantSelect', () => {
     )
     fireEvent.click(getByRole('button', { name: /Outbound Airport/ }))
 
+    expect(getByRole('group', { name: 'Normal departures' })).not.toBeNull()
+    const specialGroup = getByRole('group', { name: 'Special departures' })
+    expect(specialGroup.className).toContain('border-t')
     expect(getByText('Normal departures')).not.toBeNull()
     expect(getByText('Special departures')).not.toBeNull()
-    expect(getByRole('separator')).not.toBeNull()
     expect(getByText('Via Cathay Pacific City')).not.toBeNull()
     expect(getByText('Via Cathay Pacific City and AsiaWorld-Expo')).not.toBeNull()
 
@@ -237,6 +239,66 @@ describe('RouteVariantSelect', () => {
     expect(getByText('Via Stop A and Stop B plus 3 more')).not.toBeNull()
     expect(getByText('Departs from Park Central')).not.toBeNull()
     unmount()
+  })
+
+  it('renders the remaining stop count in tc and sc overflow labels', () => {
+    const options: RouteControlOption[] = [
+      {
+        key: 'kmb|14D|O|1',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '1',
+        operators: ['kmb'],
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+        destination: { en: 'Choi Hung', tc: '彩虹', sc: '彩虹' },
+      },
+      {
+        key: 'kmb|14D|O|2',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '2',
+        operators: ['kmb'],
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+        destination: { en: 'Choi Hung', tc: '彩虹', sc: '彩虹' },
+        stopNote: { kind: 'via', stops: ['Stop A', 'Stop B'], total: 5 },
+      },
+      {
+        key: 'kmb|14D|O|3',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '3',
+        operators: ['kmb'],
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+        destination: { en: 'Choi Hung', tc: '彩虹', sc: '彩虹' },
+        stopNote: { kind: 'skips', stops: ['Stop C', 'Stop D'], total: 4 },
+      },
+    ]
+
+    const tc = render(
+      <RouteVariantSelect
+        lang="tc"
+        options={options}
+        currentKey={options[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(tc.getByRole('button', { name: /去程 彩虹/ }))
+    expect(tc.getByText('途經Stop A及Stop B等共 5 個車站')).not.toBeNull()
+    expect(tc.getByText('不經Stop C及Stop D等共 4 個車站')).not.toBeNull()
+    tc.unmount()
+
+    const sc = render(
+      <RouteVariantSelect
+        lang="sc"
+        options={options}
+        currentKey={options[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(sc.getByRole('button', { name: /去程 彩虹/ }))
+    expect(sc.getByText('途经Stop A和Stop B等共 5 个车站')).not.toBeNull()
+    expect(sc.getByText('不经Stop C和Stop D等共 4 个车站')).not.toBeNull()
+    sc.unmount()
   })
 })
 

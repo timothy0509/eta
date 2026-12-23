@@ -3,11 +3,15 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { TransitMap, type TransitMapProps } from '@/components/eta/transit-map'
-import { render, waitFor } from '@/lib/test-utils'
+import { fireEvent, render, waitFor } from '@/lib/test-utils'
 
 type FakeMapInstance = {
   fitBounds: ReturnType<typeof vi.fn>
   flyTo: ReturnType<typeof vi.fn>
+  scrollZoom: {
+    enable: ReturnType<typeof vi.fn>
+    disable: ReturnType<typeof vi.fn>
+  }
 }
 
 const mapMock = vi.hoisted(() => ({
@@ -107,5 +111,34 @@ describe('TransitMap padding', () => {
       duration: 600,
       padding: PADDING,
     })
+  })
+
+  it('handles trackpad pinch zoom over the map without a click and keeps plain wheel scroll', async () => {
+    mapMock.instances.length = 0
+    const { getByRole } = render(<TransitMap {...mapProps()} />)
+
+    await waitFor(() => expect(mapMock.instances.length).toBe(1))
+    const map = mapMock.instances[0] as FakeMapInstance
+    const target = getByRole('application')
+
+    fireEvent.wheel(target, { deltaY: 100 })
+    expect(map.scrollZoom.enable).not.toHaveBeenCalled()
+    expect(map.scrollZoom.disable).not.toHaveBeenCalled()
+
+    fireEvent.wheel(target, { deltaY: -2, ctrlKey: true })
+    expect(map.scrollZoom.enable).toHaveBeenCalledTimes(1)
+
+    // Once the pinch is over, a plain wheel event returns to page scrolling.
+    fireEvent.wheel(target, { deltaY: 100 })
+    expect(map.scrollZoom.disable).toHaveBeenCalledTimes(1)
+
+    // A click pins scroll zoom until the pointer leaves the map.
+    fireEvent.pointerDown(target)
+    fireEvent.wheel(target, { deltaY: -2, ctrlKey: true })
+    fireEvent.wheel(target, { deltaY: 100 })
+    expect(map.scrollZoom.disable).toHaveBeenCalledTimes(1)
+
+    fireEvent.mouseLeave(target)
+    expect(map.scrollZoom.disable).toHaveBeenCalledTimes(2)
   })
 })

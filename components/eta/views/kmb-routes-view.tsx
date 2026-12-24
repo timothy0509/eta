@@ -97,6 +97,10 @@ import {
 } from '@/lib/eta/route-search'
 import { getRouteDisplayGeometry } from '@/lib/eta/routing'
 import {
+  getRouteVariantStopNotesCached,
+  type RouteVariantStopNote,
+} from '@/lib/eta/route-variant-note'
+import {
   getRouteSearchIndexCached,
   getRouteStopsByIdCached,
   mapRouteListCached,
@@ -152,6 +156,8 @@ type RouteVariant = {
   jointVariantKey: string
   origin: { en: string; tc: string; sc: string }
   destination: { en: string; tc: string; sc: string }
+  /** Concise stop difference for this special variant, relative to the normal variant. */
+  stopNote?: RouteVariantStopNote
 }
 
 /** Selected region entry (search hit), not just co|route: same-number
@@ -1506,8 +1512,19 @@ export function KmbRoutesView({
     }
     // Outbound (O, 去程) before inbound (I, 回程); normal timetable
     // (service type 1) before specials.
-    return out.sort(compareRouteVariants)
-  }, [routes, selectedRouteKey, jointRouteInfoOperator])
+    out.sort(compareRouteVariants)
+    const stopNotesByKey = getRouteVariantStopNotesCached({
+      variants: out,
+      routeStops: routeStopsAll,
+      stopsById,
+      lang,
+    })
+    for (const variant of out) {
+      const stopNote = stopNotesByKey.get(variant.key)
+      if (stopNote) variant.stopNote = stopNote
+    }
+    return out
+  }, [routes, selectedRouteKey, jointRouteInfoOperator, routeStopsAll, stopsById, lang])
 
   // One arrow rule for both layouts: two-way only when the selected
   // route serves more than one ordered OD pair. Matches the search

@@ -699,40 +699,33 @@ export function FullTimetable({
   return (
     <div className="min-w-0 space-y-3">
       {hasOppositeDirection ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-on-surface-variant m3-label-md shrink-0">
-            {t('kmb.scheduleDirection')}
-          </span>
-          <button
-            type="button"
-            disabled={!canSwitch}
-            aria-label={directionActionLabel}
-            title={directionActionLabel}
-            onClick={(e) => {
-              e.stopPropagation()
-              if (!canSwitch || !alternateBound) return
-              setBound(alternateBound)
-              setTab(null)
-            }}
-            className={cn(
-              'ui-press inline-flex min-h-[40px] max-w-full min-w-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-left transition-[background-color,opacity] duration-200 focus-visible:ring-2 focus-visible:outline-none',
-              canSwitch
-                ? 'bg-primary-container text-on-primary-container focus-visible:ring-primary/40 shadow-sm hover:opacity-95'
-                : 'bg-surface-container-high text-on-surface border-outline-variant/20 cursor-default border'
-            )}
-          >
-            <ArrowLeftRight className="h-4 w-4 shrink-0" aria-hidden />
-            <span className="m3-label-lg shrink-0 font-semibold">{currentDirectionLabel}</span>
-            {activeDestination ? (
-              <span className="m3-label-md min-w-0 truncate font-normal">
-                · {activeDestination}
-              </span>
-            ) : null}
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={!canSwitch}
+          aria-label={directionActionLabel}
+          title={directionActionLabel}
+          onClick={(e) => {
+            e.stopPropagation()
+            if (!canSwitch || !alternateBound) return
+            setBound(alternateBound)
+            setTab(null)
+          }}
+          className={cn(
+            'ui-press inline-flex min-h-[44px] w-full min-w-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-left transition-[background-color,opacity] duration-200 focus-visible:ring-2 focus-visible:outline-none',
+            canSwitch
+              ? 'bg-primary-container text-on-primary-container focus-visible:ring-primary/40 shadow-sm hover:opacity-95'
+              : 'bg-surface-container-high text-on-surface border-outline-variant/20 cursor-default border'
+          )}
+        >
+          <ArrowLeftRight className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="m3-label-lg shrink-0 font-semibold">{currentDirectionLabel}</span>
+          {activeDestination ? (
+            <span className="m3-label-md min-w-0 truncate font-normal">· {activeDestination}</span>
+          ) : null}
+        </button>
       ) : null}
       <div
-        className="bg-surface-container-high flex max-w-full gap-1 overflow-x-auto rounded-full p-1"
+        className="bg-surface-container-high flex max-w-full flex-wrap gap-1 rounded-2xl p-1"
         role="group"
         aria-label={t('kmb.scheduleFullTitle')}
       >
@@ -746,17 +739,17 @@ export function FullTimetable({
               setTab(band.id)
             }}
             className={cn(
-              'ui-press inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none',
+              'ui-press m3-label-lg inline-flex min-h-[44px] max-w-full min-w-0 flex-auto items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-center transition-colors focus-visible:ring-2 focus-visible:outline-none',
               active.id === band.id
                 ? 'bg-surface-container-lowest text-on-surface shadow-sm'
                 : 'text-on-surface-variant hover:text-on-surface'
             )}
           >
-            <span className="m3-label-lg">
+            <span className="min-w-0">
               <BandLabel band={band} lang={lang} />
             </span>
             {band.days.includes(today) ? (
-              <span className="bg-primary-container text-on-primary-container m3-label-sm rounded-full px-1.5 py-px">
+              <span className="bg-primary-container text-on-primary-container m3-label-sm shrink-0 rounded-full px-1.5 py-px whitespace-nowrap">
                 {t('kmb.scheduleToday')}
               </span>
             ) : null}

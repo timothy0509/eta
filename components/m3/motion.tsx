@@ -85,37 +85,93 @@ type EtaFitTask = {
 }
 
 const etaFitTasks = new Set<EtaFitTask>()
-const etaFitTaskByNode = new WeakMap<Element, EtaFitTask>()
+const etaFitTasksByContainer = new WeakMap<Element, Set<EtaFitTask>>()
+const etaFitFontSets = new WeakSet<FontFaceSet>()
 let sharedEtaFitObserver: ResizeObserver | null = null
-let etaFitFontsBound = false
+
+function refitAllEtaValues(): void {
+  for (const task of Array.from(etaFitTasks)) task.fit()
+}
+
+function bindEtaFitFonts(): void {
+  if (typeof document === 'undefined' || !document.fonts) return
+  const fonts = document.fonts
+  if (etaFitFontSets.has(fonts)) return
+  etaFitFontSets.add(fonts)
+  fonts.ready.then(refitAllEtaValues).catch(() => {})
+  fonts.addEventListener('loadingdone', refitAllEtaValues)
+}
+
+function getFitAvailableWidth(node: HTMLElement): number {
+  const parent = node.parentElement
+  if (!parent) return node.clientWidth
+  const parentStyle = getComputedStyle(parent)
+  const paddingX =
+    (Number.parseFloat(parentStyle.paddingLeft) || 0) +
+    (Number.parseFloat(parentStyle.paddingRight) || 0)
+  const parentRect = parent.getBoundingClientRect()
+  const parentWidth =
+    parentRect.width > 0
+      ? parentRect.width -
+        paddingX -
+        (Number.parseFloat(parentStyle.borderLeftWidth) || 0) -
+        (Number.parseFloat(parentStyle.borderRightWidth) || 0)
+      : parent.clientWidth - paddingX
+  if (parentStyle.display !== 'flex' && parentStyle.display !== 'inline-flex') {
+    return Math.max(0, parentWidth)
+  }
+  let siblingsWidth = 0
+  let visibleChildren = 0
+  for (const child of Array.from(parent.children)) {
+    if (!(child instanceof HTMLElement)) continue
+    const childStyle = getComputedStyle(child)
+    if (childStyle.display === 'none' || childStyle.position === 'absolute') continue
+    visibleChildren += 1
+    if (child === node) continue
+    siblingsWidth +=
+      child.offsetWidth +
+      (Number.parseFloat(childStyle.marginLeft) || 0) +
+      (Number.parseFloat(childStyle.marginRight) || 0)
+  }
+  const gap = Number.parseFloat(parentStyle.columnGap) || 0
+  const gaps = gap * Math.max(0, visibleChildren - 1)
+  return Math.max(0, parentWidth - siblingsWidth - gaps)
+}
 
 function registerEtaFit(node: HTMLElement, fit: () => void): () => void {
   const task: EtaFitTask = { node, fit }
+  const container = node.parentElement ?? node
   etaFitTasks.add(task)
-  etaFitTaskByNode.set(node, task)
+  let containerTasks = etaFitTasksByContainer.get(container)
+  if (!containerTasks) {
+    containerTasks = new Set()
+    etaFitTasksByContainer.set(container, containerTasks)
+  }
+  containerTasks.add(task)
   if (typeof ResizeObserver !== 'undefined') {
     if (!sharedEtaFitObserver) {
       sharedEtaFitObserver = new ResizeObserver((entries) => {
         for (const entry of entries) {
-          const current = etaFitTaskByNode.get(entry.target)
-          if (current && etaFitTasks.has(current)) current.fit()
+          const tasks = etaFitTasksByContainer.get(entry.target)
+          if (!tasks) continue
+          for (const current of Array.from(tasks)) {
+            if (etaFitTasks.has(current)) current.fit()
+          }
         }
       })
     }
-    sharedEtaFitObserver.observe(node)
+    sharedEtaFitObserver.observe(container)
   }
-  if (!etaFitFontsBound && typeof document !== 'undefined' && document.fonts) {
-    etaFitFontsBound = true
-    document.fonts.ready
-      .then(() => {
-        for (const current of Array.from(etaFitTasks)) current.fit()
-      })
-      .catch(() => {})
-  }
+  bindEtaFitFonts()
   return () => {
     etaFitTasks.delete(task)
-    etaFitTaskByNode.delete(node)
-    sharedEtaFitObserver?.unobserve(node)
+    const tasks = etaFitTasksByContainer.get(container)
+    if (!tasks) return
+    tasks.delete(task)
+    if (tasks.size === 0) {
+      etaFitTasksByContainer.delete(container)
+      sharedEtaFitObserver?.unobserve(container)
+    }
   }
 }
 
@@ -145,7 +201,7 @@ export function EtaValue({
     if (!node) return
     const fitSize = () => {
       node.style.fontSize = ''
-      const available = node.clientWidth
+      const available = getFitAvailableWidth(node)
       const natural = node.scrollWidth
       if (available <= 0 || natural <= available) return
       const base = Number.parseFloat(getComputedStyle(node).fontSize)
@@ -153,7 +209,11 @@ export function EtaValue({
       node.style.fontSize = `${base * (available / natural)}px`
     }
     fitSize()
-    return registerEtaFit(node, fitSize)
+    const unregister = registerEtaFit(node, fitSize)
+    return () => {
+      unregister()
+      node.style.fontSize = ''
+    }
   }, [fit, value, className])
 
   return (

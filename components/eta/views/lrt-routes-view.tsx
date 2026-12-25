@@ -3,6 +3,7 @@
 import { MapPin, TramFront } from 'lucide-react'
 import * as React from 'react'
 
+import { useNavTabActive } from '@/components/eta/keep-alive-panel'
 import { RouteStopCard, RouteStopTimeline } from '@/components/eta/route-stop-timeline'
 import { TickingSoonestPill } from '@/components/eta/ticking-eta'
 import { RouteDrilldown } from '@/components/eta/views/route-drilldown'
@@ -141,6 +142,7 @@ export function LrtRoutesView({
   autoRefreshSeconds?: number
 }) {
   const { t } = useTranslations(lang)
+  const tabActive = useNavTabActive()
   const [routes, setRoutes] = React.useState<RouteListEntry[]>([])
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
@@ -191,6 +193,7 @@ export function LrtRoutesView({
   }, [selectedRoute])
 
   React.useEffect(() => {
+    if (!tabActive) return
     if (!selectedRoute || stationIds.length === 0) return
 
     // One controller per route selection: aborting on cleanup frees the
@@ -274,7 +277,7 @@ export function LrtRoutesView({
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [selectedRoute, stationIds, lang, autoRefreshSeconds])
+  }, [selectedRoute, stationIds, lang, autoRefreshSeconds, tabActive])
 
   const lineColor = selectedRoute ? getLineColor(selectedRoute.route) : LINE_COLOR_FALLBACK
 

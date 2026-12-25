@@ -6,6 +6,7 @@ import * as React from 'react'
 
 import { MapBottomSheet, type SheetSnap } from '@/components/eta/map-bottom-sheet'
 import { RouteBadge } from '@/components/eta/route-badge'
+import { useNavTabActive } from '@/components/eta/keep-alive-panel'
 import { Marquee } from '@/components/ui/marquee'
 import { EmptyState } from '@/components/eta/empty-state'
 import {
@@ -1185,6 +1186,7 @@ function useKmbRouteGeometry(
 export function KmbRoutesView({
   lang,
   initialSelection,
+  selectionRevision = 0,
   onSelectStopGroup,
   autoRefreshSeconds,
 }: {
@@ -1198,11 +1200,14 @@ export function KmbRoutesView({
     operators?: string[]
     routeGroupKey?: string
   }
+  /** Bumped on an explicit list selection so re-clicking the same item re-applies it. */
+  selectionRevision?: number
   onSelectStopGroup?: (payload: { stopIds: string[]; title: string; route: string }) => void
   /** Honours the global refresh setting, including off (0). */
   autoRefreshSeconds?: number
 }) {
   const { t, tWithParams } = useTranslations(lang)
+  const tabActive = useNavTabActive()
   const { routes, loading, error, retry } = useKmbRouteList()
   const handleRetryRoutes = React.useCallback(() => {
     retry()
@@ -1248,9 +1253,9 @@ export function KmbRoutesView({
   const initialKey = React.useMemo(
     () =>
       initialSelection
-        ? `${resolveAppCompany(initialSelection.co, initialSelection.route)}|${initialSelection.route}|${regionOrdinal(initialSelection.region ?? '')}|${initialSelection.bound ?? ''}|${initialSelection.serviceType ?? ''}`
+        ? `${resolveAppCompany(initialSelection.co, initialSelection.route)}|${initialSelection.route}|${regionOrdinal(initialSelection.region ?? '')}|${initialSelection.bound ?? ''}|${initialSelection.serviceType ?? ''}|@${selectionRevision}`
         : '',
-    [initialSelection]
+    [initialSelection, selectionRevision]
   )
 
   const autoRouteKey = React.useMemo(() => {
@@ -1324,9 +1329,13 @@ export function KmbRoutesView({
   }, [autoRouteKey, initialSelection, routes])
 
   const selectedRouteKey =
-    manualSelection.sourceKey === initialKey ? manualSelection.routeKey : autoRouteKey
+    manualSelection.sourceKey === initialKey || initialKey === ''
+      ? manualSelection.routeKey
+      : autoRouteKey
   const selectedVariant =
-    manualSelection.sourceKey === initialKey ? manualSelection.variant : autoVariant
+    manualSelection.sourceKey === initialKey || initialKey === ''
+      ? manualSelection.variant
+      : autoVariant
 
   const setSelectedRouteKey = React.useCallback(
     (routeKey: RouteSelection | null) => {
@@ -1697,6 +1706,7 @@ export function KmbRoutesView({
   // setting. Mirrors the MTR/LRT route views: off (0) still loads once and
   // still reloads on tab-visible.
   React.useEffect(() => {
+    if (!tabActive) return
     if (!currentVariant || variantStops.length === 0) return
     // The stop list resolves async after a variant switch. Skip the window
     // where it still holds the previous variant's stops so the new
@@ -1781,7 +1791,14 @@ export function KmbRoutesView({
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [currentVariant, variantStops, stopsVariantKey, jointRouteInfoOperator, autoRefreshSeconds])
+  }, [
+    currentVariant,
+    variantStops,
+    stopsVariantKey,
+    jointRouteInfoOperator,
+    autoRefreshSeconds,
+    tabActive,
+  ])
 
   const routePath = React.useMemo(() => {
     return variantStops

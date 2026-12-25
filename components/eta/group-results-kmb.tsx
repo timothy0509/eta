@@ -6,6 +6,7 @@ import { ArrowLeft, Clock, Loader2 } from 'lucide-react'
 import type { Company } from 'hk-bus-eta'
 
 import { EmptyState } from '@/components/eta/empty-state'
+import { useNavTabActive } from '@/components/eta/keep-alive-panel'
 import { buildRouteFilterString } from '@/components/eta/panes/use-kmb-route-filter'
 import { ResultsHeader } from '@/components/eta/results-header'
 import type { ScheduledFallback } from '@/lib/eta/headway/types'
@@ -352,11 +353,12 @@ type Props = {
 
 export function GroupResultsKmb({ lang, groupName, members, onBack, onOpenInStops }: Props) {
   const { t } = useTranslations(lang)
+  const tabActive = useNavTabActive()
   const kmbStops = usePaneStore((s) => s.kmbStops)
   const autoRefreshSeconds = useAppStore((s) => s.autoRefreshSeconds)
   const [refreshSeq, setRefreshSeq] = React.useState(0)
   const bump = React.useCallback(() => setRefreshSeq((s) => s + 1), [])
-  useAutoRefresh(autoRefreshSeconds * 1000, bump)
+  useAutoRefresh(tabActive ? autoRefreshSeconds * 1000 : 0, bump)
 
   const stopsById = React.useMemo(
     () => new Map(kmbStops.map((stop) => [stop.stopId, stop])),

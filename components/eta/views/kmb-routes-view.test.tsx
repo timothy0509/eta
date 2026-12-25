@@ -2,11 +2,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { KeepAlivePanel } from '@/components/eta/keep-alive-panel'
 import { KmbRoutesView } from '@/components/eta/views/kmb-routes-view'
 import { getEtaDbHolidays, getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
 import type { FareIndex } from '@/lib/eta/fares/types'
 import { usePaneStore } from '@/lib/eta/pane-store'
-import { fireEvent, render, screen } from '@/lib/test-utils'
+import { act, fireEvent, render, screen } from '@/lib/test-utils'
 import {
   fetchKmbRouteStops,
   fetchKmbRoutes,
@@ -100,6 +101,17 @@ const ROUTE_ENTRY = {
   dest_en: 'Mei Foo',
   dest_tc: '美孚',
   dest_sc: '美孚',
+}
+
+const OTHER_ROUTE = {
+  ...ROUTE_ENTRY,
+  route: '1A',
+  orig_en: 'Central',
+  orig_tc: '中環',
+  orig_sc: '中環',
+  dest_en: 'Wan Chai',
+  dest_tc: '灣仔',
+  dest_sc: '湾仔',
 }
 
 const ROUTE_STOPS = [
@@ -228,6 +240,28 @@ describe('KmbRoutesView auto-refresh', () => {
     expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBeGreaterThan(baseline)
   })
 
+  it('pauses polling while its nav tab is hidden and reloads on return', async () => {
+    const view = (active: boolean) => (
+      <KeepAlivePanel panelKey="routes:kmb" active={active}>
+        <KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} autoRefreshSeconds={15} />
+      </KeepAlivePanel>
+    )
+    const { rerender } = render(view(true))
+    await settle()
+    expect(screen.getAllByText('Chung Wa Road').length).toBeGreaterThan(0)
+
+    const baseline = vi.mocked(fetchKmbStopEtas).mock.calls.length
+    expect(baseline).toBeGreaterThan(0)
+
+    rerender(view(false))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBe(baseline)
+
+    rerender(view(true))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBeGreaterThan(baseline)
+  })
+
   it('loads route stops when upstream serviceType is numeric', async () => {
     vi.mocked(fetchKmbRouteStops).mockResolvedValue(
       ROUTE_STOPS.map((stop) => ({ ...stop, serviceType: 1 })) as never
@@ -348,6 +382,68 @@ describe('KmbRoutesView desktop map padding', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.clearAllMocks()
+  })
+
+  it('re-applies the favourite route when its selection revision changes', async () => {
+    vi.mocked(fetchKmbRoutes).mockResolvedValue([OTHER_ROUTE, ROUTE_ENTRY] as never)
+    const { rerender } = render(
+      <KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} selectionRevision={0} />
+    )
+    await settle()
+    expect(screen.getAllByText(/Mei Foo/).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const otherCard = screen
+      .getAllByRole('button')
+      .find(
+        (button) => button.textContent?.includes('1A') && button.textContent?.includes('Wan Chai')
+      )
+    expect(otherCard).toBeTruthy()
+    fireEvent.click(otherCard!)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.getAllByText(/Wan Chai/).length).toBeGreaterThan(0)
+
+    rerender(
+      <KmbRoutesView lang="en" initialSelection={{ ...INITIAL_SELECTION }} selectionRevision={1} />
+    )
+    await settle()
+    expect(screen.getAllByText(/Mei Foo/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Wan Chai/)).toBeNull()
+  })
+
+  it('keeps a manual route selection when a non-route favourite replaces the initial one', async () => {
+    vi.mocked(fetchKmbRoutes).mockResolvedValue([OTHER_ROUTE, ROUTE_ENTRY] as never)
+    const { rerender } = render(
+      <KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} selectionRevision={0} />
+    )
+    await settle()
+    expect(screen.getAllByText(/Mei Foo/).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const otherCard = screen
+      .getAllByRole('button')
+      .find(
+        (button) => button.textContent?.includes('1A') && button.textContent?.includes('Wan Chai')
+      )
+    expect(otherCard).toBeTruthy()
+    fireEvent.click(otherCard!)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.getAllByText(/Wan Chai/).length).toBeGreaterThan(0)
+
+    rerender(<KmbRoutesView lang="en" initialSelection={undefined} selectionRevision={1} />)
+    await settle()
+    expect(screen.getAllByText(/Wan Chai/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Mei Foo/)).toBeNull()
   })
 
   it('reserves the floating panel width when centering the map', async () => {

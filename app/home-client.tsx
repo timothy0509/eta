@@ -4,6 +4,7 @@ import * as React from 'react'
 import dynamic from 'next/dynamic'
 
 import { HomeLayout, StopsLayout } from '@/components/eta/home-layout'
+import { KeepAlivePanel, useNavTabScrollMemory } from '@/components/eta/keep-alive-panel'
 import { PaneEnter } from '@/components/m3/motion'
 import { useRefreshRegistry } from '@/components/eta/hooks/use-refresh-registry'
 import { useUrlSync } from '@/components/eta/hooks/use-url-sync'
@@ -92,6 +93,13 @@ const SettingsView = dynamic(
     })),
   { loading: () => <ResultsSkeleton />, ssr: false }
 )
+
+const TRANSPORT_MODES: TransportMode[] = ['kmb', 'mtr', 'lrt']
+
+function navPanelKey(mode: TransportMode, subView: SubView): string {
+  if (subView === 'saved' || subView === 'settings') return subView
+  return `${subView}:${mode}`
+}
 
 const useAppStoreState = () =>
   useAppStore(
@@ -277,9 +285,11 @@ export default function HomeClient() {
   })
 
   const { onRegisterRefresh } = useRefreshRegistry({ mode, subView, autoRefreshSeconds })
+  useNavTabScrollMemory(navPanelKey(mode, subView))
 
   const [mtrStations, setMtrStations] = React.useState<MtrStationSearchItem[]>([])
   const [lrtStations, setLrtStations] = React.useState<LrtStationSearchItem[]>([])
+  const [selectionRevision, setSelectionRevision] = React.useState(0)
 
   React.useEffect(() => {
     if (mode !== 'mtr') return
@@ -391,7 +401,10 @@ export default function HomeClient() {
 
   const onSelectFromLists = React.useCallback(
     (item: FavoritesItem) => {
-      setSelectedItem(item)
+      // Clone a re-clicked item so panes see a new selection identity and
+      // re-apply it over manual edits made after the first open.
+      setSelectedItem((prev) => (prev === item ? { ...item } : item))
+      setSelectionRevision((value) => value + 1)
       setMode(item.mode)
       if (item.mode === 'kmb' && 'type' in item && item.type === 'route') {
         setSubView('routes')
@@ -472,69 +485,71 @@ export default function HomeClient() {
     [lang, lrtStations, setMode, setSelectedItem, setSubView]
   )
 
-  const controls = (
-    <div className="space-y-4">
-      {mode === 'kmb' && (
-        <KmbPane
-          lang={lang}
-          onAddRecent={addRecent}
-          onAddFavorite={addFavorite}
-          canFavoriteRef={canFavoriteRef}
-          selectedItem={selectedItem}
-          onRegisterRefresh={onRegisterKmbRefresh}
-          onStopsChange={setKmbStops}
-        />
-      )}
-      {mode === 'mtr' && (
-        <MtrPane
-          lang={lang}
-          stations={mtrStations}
-          onAddRecent={addRecent}
-          onAddFavorite={addFavorite}
-          canFavoriteRef={canFavoriteRef}
-          onRegisterRefresh={onRegisterMtrRefresh}
-          selectedItem={selectedItem}
-        />
-      )}
-      {mode === 'lrt' && (
-        <LrtPane
-          lang={lang}
-          stations={lrtStations}
-          onAddRecent={addRecent}
-          onAddFavorite={addFavorite}
-          canFavoriteRef={canFavoriteRef}
-          onRegisterRefresh={onRegisterLrtRefresh}
-          selectedItem={selectedItem}
-        />
-      )}
-    </div>
+  const renderStopsPanel = (panelMode: TransportMode) => (
+    <StopsLayout
+      controls={
+        <div className="space-y-4">
+          {panelMode === 'kmb' && (
+            <KmbPane
+              lang={lang}
+              onAddRecent={addRecent}
+              onAddFavorite={addFavorite}
+              canFavoriteRef={canFavoriteRef}
+              selectedItem={selectedItem}
+              onRegisterRefresh={onRegisterKmbRefresh}
+              onStopsChange={setKmbStops}
+            />
+          )}
+          {panelMode === 'mtr' && (
+            <MtrPane
+              lang={lang}
+              stations={mtrStations}
+              onAddRecent={addRecent}
+              onAddFavorite={addFavorite}
+              canFavoriteRef={canFavoriteRef}
+              onRegisterRefresh={onRegisterMtrRefresh}
+              selectedItem={selectedItem}
+            />
+          )}
+          {panelMode === 'lrt' && (
+            <LrtPane
+              lang={lang}
+              stations={lrtStations}
+              onAddRecent={addRecent}
+              onAddFavorite={addFavorite}
+              canFavoriteRef={canFavoriteRef}
+              onRegisterRefresh={onRegisterLrtRefresh}
+              selectedItem={selectedItem}
+            />
+          )}
+        </div>
+      }
+      results={
+        panelMode === 'kmb' ? (
+          <KmbResultsFromStore fallbackLang={lang} />
+        ) : panelMode === 'mtr' ? (
+          <MtrResultsFromStore fallbackLang={lang} />
+        ) : (
+          <LrtResultsFromStore fallbackLang={lang} />
+        )
+      }
+    />
   )
 
-  const results = (
-    <>
-      {mode === 'kmb' && <KmbResultsFromStore fallbackLang={lang} />}
-      {mode === 'mtr' && <MtrResultsFromStore fallbackLang={lang} />}
-      {mode === 'lrt' && <LrtResultsFromStore fallbackLang={lang} />}
-    </>
-  )
-
-  const renderStops = () => {
-    return <StopsLayout controls={controls} results={results} />
-  }
-
-  const renderRoutes = () => {
-    if (mode === 'kmb')
+  const renderRoutesPanel = (panelMode: TransportMode) => {
+    if (panelMode === 'kmb')
       return (
         <PaneEnter key="routes:kmb">
           <KmbRoutesView
             lang={lang}
             initialSelection={kmbRouteInitialSelection}
+            selectionRevision={selectionRevision}
             onSelectStopGroup={onSelectStopGroupFromRoute}
             autoRefreshSeconds={autoRefreshSeconds}
           />
         </PaneEnter>
       )
-    if (mode === 'mtr')
+    if (panelMode === 'mtr')
       return (
         <PaneEnter key="routes:mtr">
           <MtrRoutesView
@@ -555,44 +570,17 @@ export default function HomeClient() {
     )
   }
 
-  const renderContent = () => {
-    switch (subView) {
-      case 'routes':
-        return renderRoutes()
-      case 'stops':
-        return renderStops()
-      case 'nearby':
-        return (
-          <PaneEnter key={`nearby:${mode}`}>
-            <NearbyView
-              lang={lang}
-              mode={mode}
-              onSelectStopGroup={onSelectStopGroupFromRoute}
-              onSelectMtrStation={onSelectMtrStationFromRoute}
-              onSelectLrtStation={onSelectLrtStationFromRoute}
-            />
-          </PaneEnter>
-        )
-      case 'saved':
-        return (
-          <PaneEnter key="saved">
-            <FavoritesAndRecents
-              lang={lang}
-              onSelect={onSelectFromLists}
-              onOpenInStops={onSelectFromLists}
-            />
-          </PaneEnter>
-        )
-      case 'settings':
-        return (
-          <PaneEnter key="settings">
-            <SettingsView lang={lang} />
-          </PaneEnter>
-        )
-      default:
-        return renderStops()
-    }
-  }
+  const renderNearbyPanel = (panelMode: TransportMode) => (
+    <PaneEnter key={`nearby:${panelMode}`}>
+      <NearbyView
+        lang={lang}
+        mode={panelMode}
+        onSelectStopGroup={onSelectStopGroupFromRoute}
+        onSelectMtrStation={onSelectMtrStationFromRoute}
+        onSelectLrtStation={onSelectLrtStationFromRoute}
+      />
+    </PaneEnter>
+  )
 
   return (
     <HomeLayout
@@ -602,7 +590,47 @@ export default function HomeClient() {
       onModeChange={onModeChange}
       onSubViewChange={onSubViewChange}
     >
-      {renderContent()}
+      {TRANSPORT_MODES.map((panelMode) => (
+        <KeepAlivePanel
+          key={`stops:${panelMode}`}
+          panelKey={`stops:${panelMode}`}
+          active={subView === 'stops' && mode === panelMode}
+        >
+          {renderStopsPanel(panelMode)}
+        </KeepAlivePanel>
+      ))}
+      {TRANSPORT_MODES.map((panelMode) => (
+        <KeepAlivePanel
+          key={`routes:${panelMode}`}
+          panelKey={`routes:${panelMode}`}
+          active={subView === 'routes' && mode === panelMode}
+        >
+          {renderRoutesPanel(panelMode)}
+        </KeepAlivePanel>
+      ))}
+      {TRANSPORT_MODES.map((panelMode) => (
+        <KeepAlivePanel
+          key={`nearby:${panelMode}`}
+          panelKey={`nearby:${panelMode}`}
+          active={subView === 'nearby' && mode === panelMode}
+        >
+          {renderNearbyPanel(panelMode)}
+        </KeepAlivePanel>
+      ))}
+      <KeepAlivePanel panelKey="saved" active={subView === 'saved'}>
+        <PaneEnter key="saved">
+          <FavoritesAndRecents
+            lang={lang}
+            onSelect={onSelectFromLists}
+            onOpenInStops={onSelectFromLists}
+          />
+        </PaneEnter>
+      </KeepAlivePanel>
+      <KeepAlivePanel panelKey="settings" active={subView === 'settings'}>
+        <PaneEnter key="settings">
+          <SettingsView lang={lang} />
+        </PaneEnter>
+      </KeepAlivePanel>
     </HomeLayout>
   )
 }

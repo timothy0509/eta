@@ -21,6 +21,31 @@ describe('PaneEnter', () => {
 })
 
 describe('EtaValue', () => {
+  function mockEtaBox(clientWidth: number, scrollWidth: number) {
+    const savedClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    const savedScrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth')
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => clientWidth,
+    })
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get: () => scrollWidth,
+    })
+    return () => {
+      if (savedClientWidth) {
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', savedClientWidth)
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth')
+      }
+      if (savedScrollWidth) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollWidth', savedScrollWidth)
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth')
+      }
+    }
+  }
+
   it('renders the value with the tick class', () => {
     const { container } = render(<EtaValue key="5 min" value="5 min" />)
     const node = container.querySelector('.ui-eta-tick')
@@ -35,6 +60,41 @@ describe('EtaValue', () => {
     rerender(<EtaValue key="4 min" value="4 min" />)
     expect(container.querySelector('.ui-eta-tick')).not.toBe(first)
     expect(container.querySelector('.ui-eta-tick')?.textContent).toBe('4 min')
+  })
+
+  it('shrinks overflowing values to one line when fit is enabled', () => {
+    const restore = mockEtaBox(60, 80)
+    try {
+      const { container } = render(<EtaValue key="即將到達" value="即將到達" fit />)
+      const node = container.querySelector('.ui-eta-tick') as HTMLElement
+      expect(node.classList.contains('whitespace-nowrap')).toBe(true)
+      expect(node.style.fontSize).toBe('12px')
+    } finally {
+      restore()
+    }
+  })
+
+  it('keeps the base size when the fitted value already fits', () => {
+    const restore = mockEtaBox(80, 80)
+    try {
+      const { container } = render(<EtaValue key="5 min" value="5 min" fit />)
+      const node = container.querySelector('.ui-eta-tick') as HTMLElement
+      expect(node.style.fontSize).toBe('')
+    } finally {
+      restore()
+    }
+  })
+
+  it('leaves unconstrained values untouched when fit is off', () => {
+    const restore = mockEtaBox(60, 80)
+    try {
+      const { container } = render(<EtaValue key="即將到達" value="即將到達" />)
+      const node = container.querySelector('.ui-eta-tick') as HTMLElement
+      expect(node.classList.contains('whitespace-nowrap')).toBe(false)
+      expect(node.style.fontSize).toBe('')
+    } finally {
+      restore()
+    }
   })
 })
 

@@ -102,17 +102,17 @@ export const TickingKmbMinutes = React.memo(function TickingKmbMinutes({
 
   if (variant === 'plain') {
     return (
-      <span className={className}>
-        <EtaValue key={display} value={display} />
+      <span className={cn('flex min-h-7 items-center justify-center sm:min-h-8', className)}>
+        <EtaValue key={display} value={display} fit={active} />
       </span>
     )
   }
 
   if (variant === 'panel') {
     return (
-      <span className="font-tabular flex items-center justify-center gap-1.5 text-xl font-semibold tracking-tight sm:text-2xl">
+      <span className="font-tabular flex min-h-7 items-center justify-center gap-1.5 text-xl font-semibold tracking-tight sm:min-h-8 sm:text-2xl">
         {arriving ? <LivePulse /> : null}
-        <EtaValue key={display} value={display} />
+        <EtaValue key={display} value={display} fit={active} />
       </span>
     )
   }

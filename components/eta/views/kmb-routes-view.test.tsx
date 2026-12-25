@@ -416,6 +416,36 @@ describe('KmbRoutesView desktop map padding', () => {
     expect(screen.queryByText(/Wan Chai/)).toBeNull()
   })
 
+  it('keeps a manual route selection when a non-route favourite replaces the initial one', async () => {
+    vi.mocked(fetchKmbRoutes).mockResolvedValue([OTHER_ROUTE, ROUTE_ENTRY] as never)
+    const { rerender } = render(
+      <KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} selectionRevision={0} />
+    )
+    await settle()
+    expect(screen.getAllByText(/Mei Foo/).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const otherCard = screen
+      .getAllByRole('button')
+      .find(
+        (button) => button.textContent?.includes('1A') && button.textContent?.includes('Wan Chai')
+      )
+    expect(otherCard).toBeTruthy()
+    fireEvent.click(otherCard!)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.getAllByText(/Wan Chai/).length).toBeGreaterThan(0)
+
+    rerender(<KmbRoutesView lang="en" initialSelection={undefined} selectionRevision={1} />)
+    await settle()
+    expect(screen.getAllByText(/Wan Chai/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Mei Foo/)).toBeNull()
+  })
+
   it('reserves the floating panel width when centering the map', async () => {
     render(<KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} autoRefreshSeconds={0} />)
     await settle()

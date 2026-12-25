@@ -961,14 +961,14 @@ export function KmbPane({
     onRegisterRefresh(stableAutoRefresh)
   }, [onRegisterRefresh, stableAutoRefresh])
 
-  const lastSelectedIdRef = React.useRef<string | null>(null)
+  const lastSelectedItemRef = React.useRef<FavoritesItem | null>(null)
   React.useEffect(() => {
     if (!selectedItem || selectedItem.mode !== 'kmb') {
-      lastSelectedIdRef.current = null
+      lastSelectedItemRef.current = null
       return
     }
     if (isKmbRouteFavorite(selectedItem)) return
-    if (selectedItem.id === lastSelectedIdRef.current) return
+    if (selectedItem === lastSelectedItemRef.current) return
 
     const restoredEntries = (selectedItem.entries ?? []).map((entry, idx) => {
       // Normalize old keys through the app company resolver: saved
@@ -1002,7 +1002,7 @@ export function KmbPane({
       }
       setKmbQuery(null)
       dispatchEta({ type: 'RESET' })
-      lastSelectedIdRef.current = selectedItem.id
+      lastSelectedItemRef.current = selectedItem
     })
 
     return () => {

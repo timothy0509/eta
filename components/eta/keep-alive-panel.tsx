@@ -63,7 +63,7 @@ export function useNavTabScrollMemory(activeKey: string): void {
     activeKeyRef.current = activeKey
     const top = positionsRef.current[activeKey] ?? 0
     try {
-      window.scrollTo(0, top)
+      window.scrollTo({ top, left: 0, behavior: 'instant' })
     } catch {
       // jsdom and locked-down embeds have no scrollTo; tab switching still works.
     }

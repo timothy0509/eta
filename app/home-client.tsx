@@ -289,6 +289,7 @@ export default function HomeClient() {
 
   const [mtrStations, setMtrStations] = React.useState<MtrStationSearchItem[]>([])
   const [lrtStations, setLrtStations] = React.useState<LrtStationSearchItem[]>([])
+  const [selectionRevision, setSelectionRevision] = React.useState(0)
 
   React.useEffect(() => {
     if (mode !== 'mtr') return
@@ -400,7 +401,10 @@ export default function HomeClient() {
 
   const onSelectFromLists = React.useCallback(
     (item: FavoritesItem) => {
-      setSelectedItem(item)
+      // Clone a re-clicked item so panes see a new selection identity and
+      // re-apply it over manual edits made after the first open.
+      setSelectedItem((prev) => (prev === item ? { ...item } : item))
+      setSelectionRevision((value) => value + 1)
       setMode(item.mode)
       if (item.mode === 'kmb' && 'type' in item && item.type === 'route') {
         setSubView('routes')
@@ -539,6 +543,7 @@ export default function HomeClient() {
           <KmbRoutesView
             lang={lang}
             initialSelection={kmbRouteInitialSelection}
+            selectionRevision={selectionRevision}
             onSelectStopGroup={onSelectStopGroupFromRoute}
             autoRefreshSeconds={autoRefreshSeconds}
           />

@@ -163,9 +163,9 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
           className="bg-primary-container text-on-primary-container w-1/3 min-w-0 rounded-xl px-2 py-1.5 text-center sm:px-3 sm:py-2"
         >
           <div className="m3-label-md opacity-80">{formatLrtEtaLabel(1, lang)}</div>
-          <div className="font-tabular mt-0.5 flex items-center justify-center gap-1.5 text-xl font-semibold tracking-tight sm:text-2xl">
+          <div className="font-tabular mt-0.5 flex min-h-7 items-center justify-center gap-1.5 text-xl font-semibold tracking-tight sm:min-h-8 sm:text-2xl">
             {arriving ? <LivePulse /> : null}
-            <EtaValue key={timeText} value={timeText} />
+            <EtaValue key={timeText} value={timeText} fit={isExpanded} />
           </div>
           <div className="m3-label-md mt-1 opacity-80">
             {formatTrainLength(entry.train_length, tWithParams)}
@@ -185,8 +185,8 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
         <div className="text-on-surface-variant m3-label-md">
           {formatLrtEtaLabel(entryIdx + 1, lang)}
         </div>
-        <div className="text-on-surface font-tabular mt-0.5 text-base font-semibold tracking-tight sm:text-lg">
-          <EtaValue key={timeText} value={timeText} />
+        <div className="text-on-surface font-tabular mt-0.5 flex min-h-7 items-center justify-center text-base font-semibold tracking-tight sm:min-h-8 sm:text-lg">
+          <EtaValue key={timeText} value={timeText} fit={isExpanded} />
         </div>
         <div className="text-on-surface-variant m3-label-md mt-0.5">
           {formatTrainLength(entry.train_length, tWithParams)}

@@ -79,14 +79,95 @@ export const PaneEnter = React.forwardRef<HTMLDivElement, FadeInProps>(
 )
 PaneEnter.displayName = 'PaneEnter'
 
+type EtaFitTask = {
+  node: HTMLElement
+  fit: () => void
+}
+
+const etaFitTasks = new Set<EtaFitTask>()
+const etaFitTaskByNode = new WeakMap<Element, EtaFitTask>()
+let sharedEtaFitObserver: ResizeObserver | null = null
+let etaFitFontsBound = false
+
+function registerEtaFit(node: HTMLElement, fit: () => void): () => void {
+  const task: EtaFitTask = { node, fit }
+  etaFitTasks.add(task)
+  etaFitTaskByNode.set(node, task)
+  if (typeof ResizeObserver !== 'undefined') {
+    if (!sharedEtaFitObserver) {
+      sharedEtaFitObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const current = etaFitTaskByNode.get(entry.target)
+          if (current && etaFitTasks.has(current)) current.fit()
+        }
+      })
+    }
+    sharedEtaFitObserver.observe(node)
+  }
+  if (!etaFitFontsBound && typeof document !== 'undefined' && document.fonts) {
+    etaFitFontsBound = true
+    document.fonts.ready
+      .then(() => {
+        for (const current of Array.from(etaFitTasks)) current.fit()
+      })
+      .catch(() => {})
+  }
+  return () => {
+    etaFitTasks.delete(task)
+    etaFitTaskByNode.delete(node)
+    sharedEtaFitObserver?.unobserve(node)
+  }
+}
+
 /**
  * ETA text that replays its rise animation only when the displayed
  * value changes. Callers must pass `key={value}` alongside the value:
  * the key remount is what replays the animation, so identical
  * refreshes keep the same key and stay still.
+ *
+ * Set `fit` inside constrained boxes (the expanded departure tiles) so
+ * long values such as 即將到達 shrink to one line instead of wrapping.
  */
-export function EtaValue({ value, className }: { value: string; className?: string }) {
-  return <span className={cn('ui-eta-tick', className)}>{value}</span>
+export function EtaValue({
+  value,
+  className,
+  fit = false,
+}: {
+  value: string
+  className?: string
+  fit?: boolean
+}) {
+  const ref = React.useRef<HTMLSpanElement>(null)
+
+  React.useLayoutEffect(() => {
+    if (!fit) return
+    const node = ref.current
+    if (!node) return
+    const fitSize = () => {
+      node.style.fontSize = ''
+      const available = node.clientWidth
+      const natural = node.scrollWidth
+      if (available <= 0 || natural <= available) return
+      const base = Number.parseFloat(getComputedStyle(node).fontSize)
+      if (!Number.isFinite(base) || base <= 0) return
+      node.style.fontSize = `${base * (available / natural)}px`
+    }
+    fitSize()
+    return registerEtaFit(node, fitSize)
+  }, [fit, value, className])
+
+  return (
+    <span
+      ref={ref}
+      className={cn(
+        'ui-eta-tick',
+        fit && 'max-w-full min-w-0 overflow-hidden whitespace-nowrap',
+        className
+      )}
+    >
+      {value}
+    </span>
+  )
 }
 
 type MotionCardProps = React.HTMLAttributes<HTMLDivElement> & {
@@ -199,7 +280,13 @@ export function LivePulse({
   }, [animate, id])
 
   return (
-    <span className={cn('relative inline-flex h-2.5 w-2.5', animated && 'live-pulse', className)}>
+    <span
+      className={cn(
+        'relative inline-flex h-2.5 w-2.5 shrink-0',
+        animated && 'live-pulse',
+        className
+      )}
+    >
       {animated ? (
         <span className="bg-primary absolute inline-flex h-full w-full rounded-full opacity-75 motion-safe:animate-ping motion-reduce:hidden" />
       ) : null}

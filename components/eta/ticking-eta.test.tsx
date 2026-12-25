@@ -53,6 +53,23 @@ describe('TickingKmbMinutes', () => {
     expect(container.querySelector('.ui-eta-tick')).not.toBeNull()
     expect(container.querySelector('.bg-primary-container')).toBeNull()
   })
+
+  it('fits panel values only while the panel is active', () => {
+    const eta = etaIso(0)
+    const stamp = new Date(NOW).toISOString()
+    const active = render(
+      <TickingKmbMinutes eta={eta} dataTimestamp={stamp} lang="tc" variant="panel" active />
+    )
+    expect(
+      active.container.querySelector('.ui-eta-tick')?.classList.contains('whitespace-nowrap')
+    ).toBe(true)
+    const inactive = render(
+      <TickingKmbMinutes eta={eta} dataTimestamp={stamp} lang="tc" variant="panel" active={false} />
+    )
+    expect(
+      inactive.container.querySelector('.ui-eta-tick')?.classList.contains('whitespace-nowrap')
+    ).toBe(false)
+  })
 })
 
 describe('TickingSoonestPill', () => {

@@ -92,6 +92,65 @@ describe('StopSearch', () => {
     unmount()
   })
 
+  it('keeps fuzzy worker results after the watchdog window', async () => {
+    vi.useFakeTimers()
+    class FakeWorker {
+      onmessage: ((event: MessageEvent) => void) | null = null
+      onerror: ((event: Event) => void) | null = null
+      terminate = vi.fn()
+      postMessage = vi.fn(
+        (msg: { type: string; session?: number; id?: number; query?: string }) => {
+          if (msg.type !== 'search') return
+          Promise.resolve().then(() => {
+            this.onmessage?.({
+              data: {
+                type: 'results',
+                session: msg.session,
+                id: msg.id,
+                query: msg.query,
+                preferredCompany: null,
+                groups: [
+                  {
+                    id: 'stop:A2',
+                    baseName: 'Abc East Station',
+                    codes: ['AB002'],
+                    stops: [STOPS[1]!],
+                    displayName: 'Abc East Station',
+                    displayCodes: '(AB002)',
+                    displaySecondary: '',
+                  },
+                ],
+              },
+            } as MessageEvent)
+          })
+        }
+      )
+    }
+    vi.stubGlobal('Worker', FakeWorker)
+    try {
+      const { unmount } = render(<Harness />)
+      fireEvent.click(screen.getByRole('combobox'))
+      const input = document.querySelector('input')
+      // 'abx' has no prefix matches, so this row can only come from the
+      // fuzzy worker answer, not the prefix-only watchdog fallback.
+      fireEvent.change(input!, { target: { value: 'abx' } })
+      await act(async () => {
+        vi.advanceTimersByTime(150)
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(screen.getByText('Abc East Station')).not.toBeNull()
+      act(() => {
+        vi.advanceTimersByTime(2000)
+      })
+      expect(screen.getByText('Abc East Station')).not.toBeNull()
+      unmount()
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
   it('uses a recreated worker after a transient worker error', async () => {
     class FakeWorker {
       static instances: FakeWorker[] = []

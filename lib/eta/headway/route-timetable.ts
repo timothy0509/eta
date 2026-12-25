@@ -20,6 +20,41 @@ export type TimetableVariantInfo = {
   stopNote?: RouteVariantStopNote
 }
 
+/** Route metadata source used to build timetable variant labels. */
+export type TimetableRouteInfoSource = {
+  co?: string
+  route?: string
+  bound?: string
+  serviceType?: string
+  gtfsId?: string
+  origin: { en: string; tc: string; sc: string }
+  destination: { en: string; tc: string; sc: string }
+  stopNote?: RouteVariantStopNote
+}
+
+/** Canonical app variant key for route metadata (no trailing empty scope). */
+export function timetableVariantKey(info: {
+  co?: string
+  route?: string
+  bound?: string
+  serviceType?: string
+  gtfsId?: string
+}): string | null {
+  const co = String(info.co ?? '')
+    .trim()
+    .toLowerCase()
+  const route = String(info.route ?? '')
+    .trim()
+    .toUpperCase()
+  const bound = String(info.bound ?? '').trim()
+  const serviceType = String(info.serviceType ?? '').trim()
+  if (!co || !route || !bound || !serviceType) return null
+  const gtfsId = String(info.gtfsId ?? '').trim()
+  return gtfsId
+    ? `${co}|${route}|${bound}|${serviceType}|${gtfsId}`
+    : `${co}|${route}|${bound}|${serviceType}`
+}
+
 export type SpecialTimetableEntry =
   | {
       kind: 'variant'
@@ -99,6 +134,59 @@ export function sameTimetableEndpoints(
   const aDestination = normalizeEndpointName(a.destination.en || a.destination.tc)
   const bDestination = normalizeEndpointName(b.destination.en || b.destination.tc)
   return aOrigin === bOrigin && aDestination === bDestination
+}
+
+/**
+ * Build timetable variant metadata from route info entries, keeping both
+ * bounds and deduping same bound/service-type regions (preferring the
+ * selected base key's region when present).
+ */
+export function buildTimetableVariantInfos(
+  baseKey: string,
+  routeInfos: Record<string, TimetableRouteInfoSource | null | undefined>,
+  stopNotesByKey?: Map<string, RouteVariantStopNote>
+): TimetableVariantInfo[] {
+  const parsed = parseTimetableKey(baseKey)
+  if (!parsed) return []
+  const byDedupeKey = new Map<string, { variant: TimetableVariantInfo; exact: boolean }>()
+  for (const [recordKey, info] of Object.entries(routeInfos)) {
+    if (!info) continue
+    const co = String(info.co ?? parsed.co)
+      .trim()
+      .toLowerCase()
+    const route = String(info.route ?? '')
+      .trim()
+      .toUpperCase()
+    if (co !== parsed.co || route !== parsed.route) continue
+    const bound = String(info.bound ?? '').trim()
+    const serviceType = String(info.serviceType ?? '').trim()
+    if (!bound || !serviceType) continue
+    const key = timetableVariantKey({
+      co,
+      route,
+      bound,
+      serviceType,
+      gtfsId: info.gtfsId,
+    })
+    if (!key) continue
+    const stopNote = stopNotesByKey?.get(key) ?? info.stopNote
+    const variant: TimetableVariantInfo = {
+      key,
+      co,
+      bound,
+      serviceType,
+      origin: info.origin,
+      destination: info.destination,
+      ...(stopNote ? { stopNote } : {}),
+    }
+    const dedupeKey = `${bound}|${serviceType}`
+    const exact = key === baseKey || recordKey === baseKey
+    const existing = byDedupeKey.get(dedupeKey)
+    if (!existing || (exact && !existing.exact)) {
+      byDedupeKey.set(dedupeKey, { variant, exact })
+    }
+  }
+  return [...byDedupeKey.values()].map((entry) => entry.variant)
 }
 
 function hasFrequencyWindows(schedule: VariantSchedule): boolean {
@@ -212,28 +300,77 @@ function mergeDepartures(
 
 /**
  * Aggregate several variants of the same main service (same origin and
- * destination) into one timetable. Route ids, windows, spans and fixed
- * departures are unioned per day; stop-coverage tables are intentionally
- * omitted because this aggregate is only used for route-level timetables.
+ * destination) into one timetable. Route ids, windows, spans, fixed
+ * departures and per-src departure groups are unioned per day; stop-coverage
+ * tables are intentionally omitted because this aggregate is only used for
+ * route-level timetables.
  */
 function mergeCoreSchedules(schedules: VariantSchedule[]): VariantSchedule {
-  const src = new Set<string>()
+  const src: string[] = []
+  const srcIndex = new Map<string, number>()
   for (const schedule of schedules) {
-    for (const id of schedule.src) src.add(id)
+    for (const id of schedule.src) {
+      if (srcIndex.has(id)) continue
+      srcIndex.set(id, src.length)
+      src.push(id)
+    }
+  }
+  const depBySrc: NonNullable<VariantSchedule['depBySrc']> = {}
+  for (const schedule of schedules) {
+    for (const [idxStr, entry] of Object.entries(schedule.depBySrc ?? {})) {
+      const rid = schedule.src[Number(idxStr)]
+      if (rid === undefined) continue
+      const mapped = srcIndex.get(rid)
+      if (mapped === undefined) continue
+      const target =
+        depBySrc[String(mapped)] ??
+        (depBySrc[String(mapped)] = { origin: entry.origin, departures: {} })
+      for (const [day, list] of Object.entries(entry.departures) as Array<
+        [LegacyDayType, number[]]
+      >) {
+        if (!list || list.length === 0) continue
+        const merged = new Set([...(target.departures[day] ?? []), ...list])
+        target.departures[day] = [...merged].sort((a, b) => a - b)
+      }
+    }
+  }
+  const freqSrc = new Set<number>()
+  for (const schedule of schedules) {
+    for (const idx of schedule.freqSrc ?? []) {
+      const rid = schedule.src[idx]
+      if (rid === undefined) continue
+      const mapped = srcIndex.get(rid)
+      if (mapped !== undefined) freqSrc.add(mapped)
+    }
   }
   const headway = mergeWindows(schedules)
   const departures = mergeDepartures(schedules)
   return {
-    src: [...src],
+    src,
     span: mergeSpans(schedules),
     ...(headway ? { headway } : {}),
     ...(departures ? { departures } : {}),
+    ...(Object.keys(depBySrc).length > 0 ? { depBySrc } : {}),
+    ...(freqSrc.size > 0 ? { freqSrc: [...freqSrc].sort((a, b) => a - b) } : {}),
   }
+}
+
+function routeIdServesStop(
+  schedule: VariantSchedule,
+  routeId: string,
+  stopId?: string | null
+): boolean {
+  const normalizedStop = stopId?.trim()
+  if (!normalizedStop) return true
+  const coverage = schedule.stopCov?.[normalizedStop]
+  if (!coverage || coverage.length === 0) return true
+  return coverage.some((index) => schedule.src[index] === routeId)
 }
 
 function extraEntriesForVariants(
   variants: Array<{ key: string; schedule: VariantSchedule }>,
-  specialVariantBySrc: Map<string, string>
+  specialVariantBySrc: Map<string, string>,
+  stopId?: string | null
 ): Array<{
   key: string
   origin: string
@@ -253,6 +390,7 @@ function extraEntriesForVariants(
       // embedded extra on the special variant itself still belongs to it.
       const ownerKey = specialVariantBySrc.get(special.src)
       if (ownerKey && ownerKey !== variant.key) continue
+      if (!routeIdServesStop(variant.schedule, special.src, stopId)) continue
       const days = Object.entries(special.departures).filter(
         ([, list]) => Array.isArray(list) && list.length > 0
       )
@@ -412,7 +550,8 @@ export function buildRouteDirectionTimetable(
   }
   const extras = extraEntriesForVariants(
     variants.map((entry) => ({ key: entry.key, schedule: entry.schedule })),
-    specialVariantBySrc
+    specialVariantBySrc,
+    options?.stopId
   )
   const specials: SpecialTimetableEntry[] = [
     ...specialVariantEntries,
@@ -446,11 +585,7 @@ export function specialHasDataForDay(
   dayType: LegacyDayType,
   stopId?: string | null
 ): boolean {
-  const resolved = scheduleForStop(
-    entry.schedule,
-    entry.kind === 'variant' ? (stopId ?? null) : null,
-    dayType
-  )
+  const resolved = scheduleForStop(entry.schedule, stopId ?? null, dayType)
   return Boolean(
     (resolved.windows && resolved.windows.length > 0) ||
     (resolved.departures && resolved.departures.length > 0) ||

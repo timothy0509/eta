@@ -50,13 +50,15 @@ export interface TimetableBand {
 }
 
 /**
- * Fingerprint of the schedule a rider actually sees for one day. Two days
- * belong to the same band only when every table the UI reads matches.
+ * Fingerprint of the schedule a rider actually sees for one day. Days belong
+ * to the same band only when every table the UI reads matches across the
+ * main schedule and any separately rendered special schedules.
  */
 function fingerprint(
   schedule: VariantSchedule,
   stopId: string | null,
-  day: DayType
+  day: DayType,
+  extras: VariantSchedule[]
 ): string | null {
   const resolved = scheduleForStop(schedule, stopId, day)
   const hasData =
@@ -65,27 +67,52 @@ function fingerprint(
     (resolved.specials?.length ?? 0) > 0 ||
     (resolved.departureGroups?.length ?? 0) > 0 ||
     resolved.span !== undefined
-  if (!hasData) return null
-  return JSON.stringify([
-    resolved.span ?? null,
-    resolved.windows ?? [],
-    resolved.departures ?? [],
-    resolved.specials ?? [],
-    resolved.departureGroups ?? [],
-  ])
+  const mainPart = hasData
+    ? JSON.stringify([
+        resolved.span ?? null,
+        resolved.windows ?? [],
+        resolved.departures ?? [],
+        resolved.specials ?? [],
+        resolved.departureGroups ?? [],
+      ])
+    : null
+  if (extras.length === 0) return mainPart
+
+  const extraParts = extras.map((extra) => {
+    const extraResolved = scheduleForStop(extra, stopId, day)
+    const extraHasData =
+      (extraResolved.windows?.length ?? 0) > 0 ||
+      (extraResolved.departures?.length ?? 0) > 0 ||
+      (extraResolved.specials?.length ?? 0) > 0 ||
+      (extraResolved.departureGroups?.length ?? 0) > 0 ||
+      extraResolved.span !== undefined
+    if (!extraHasData) return null
+    return JSON.stringify([
+      extraResolved.span ?? null,
+      extraResolved.windows ?? [],
+      extraResolved.departures ?? [],
+      extraResolved.specials ?? [],
+      extraResolved.departureGroups ?? [],
+    ])
+  })
+  if (mainPart === null && extraParts.every((part) => part === null)) return null
+  return JSON.stringify([mainPart, ...extraParts])
 }
 
 /**
  * Group days by their resolved timetable. Bands follow calendar order, and
  * days with no service are left out entirely instead of becoming empty tabs.
+ * Pass extraSchedules (specials shown alongside the main table) so a day
+ * whose special availability differs gets its own tab.
  */
 export function buildTimetableBands(
   schedule: VariantSchedule,
-  stopId?: string | null
+  stopId?: string | null,
+  extraSchedules: VariantSchedule[] = []
 ): TimetableBand[] {
   const groups = new Map<string, TimetableBand>()
   for (const day of ALL_DAYS) {
-    const key = fingerprint(schedule, stopId ?? null, day)
+    const key = fingerprint(schedule, stopId ?? null, day, extraSchedules)
     if (key === null) continue
     const existing = groups.get(key)
     if (existing) {

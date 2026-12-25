@@ -39,7 +39,7 @@ describe('loadHeadwayIndex validation', () => {
       json: async () => indexWith(validVariant),
     } as Response)
     await loadHeadwayIndex()
-    expect(fetchSpy).toHaveBeenCalledWith('/headway/headway.json?v=4', { cache: 'force-cache' })
+    expect(fetchSpy).toHaveBeenCalledWith('/headway/headway.json?v=5', { cache: 'force-cache' })
   })
 
   it('accepts per-day keys as well as the legacy folded weekday key', async () => {

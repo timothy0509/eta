@@ -220,4 +220,19 @@ describe('buildTimetableBands', () => {
       ['monday', 'saturday'],
     ])
   })
+
+  it('splits days when a special timetable runs only on some of them', () => {
+    const main: VariantSchedule = sameAllDays(15)
+    const weekdayDays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']
+    const weekdayExtra: VariantSchedule = {
+      src: ['9001'],
+      span: Object.fromEntries(weekdayDays.map((day) => [day, ['0742', '0754']])),
+      departures: Object.fromEntries(weekdayDays.map((day) => [day, [462, 474]])),
+    }
+    expect(buildTimetableBands(main).map((band) => band.days)).toEqual([ALL_DAYS])
+    expect(buildTimetableBands(main, null, [weekdayExtra]).map((band) => band.days)).toEqual([
+      ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+      ['saturday', 'sunday', 'holiday'],
+    ])
+  })
 })

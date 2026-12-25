@@ -1,10 +1,25 @@
 import { fireEvent } from '@testing-library/react'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ExpandedRowProvider } from '@/components/eta/expanded-row-context'
 import { RouteDepartureRow, type StopChips } from '@/components/eta/results-kmb'
-import type { KmbEtaEntryWithLeg } from '@/lib/eta/client'
+import type { KmbEtaEntryWithLeg, KmbRouteInfoLite } from '@/lib/eta/client'
 import { render } from '@/lib/test-utils'
+
+const capturedDialog = vi.hoisted(() => ({
+  variants: undefined as unknown,
+}))
+
+vi.mock('@/components/eta/route-details-dialog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/eta/route-details-dialog')>()
+  return {
+    ...actual,
+    RouteDetailsDialog: (props: { variants?: unknown }) => {
+      capturedDialog.variants = props.variants
+      return null
+    },
+  }
+})
 
 const entry: KmbEtaEntryWithLeg = {
   co: 'kmb',
@@ -33,7 +48,15 @@ const stopChips: StopChips = {
   stopCode: null,
 }
 
-function renderRow({ hasFare, provider = true }: { hasFare: boolean; provider?: boolean }) {
+function renderRow({
+  hasFare,
+  provider = true,
+  routeInfos = {},
+}: {
+  hasFare: boolean
+  provider?: boolean
+  routeInfos?: Record<string, KmbRouteInfoLite>
+}) {
   const row = (
     <div data-expand-frame>
       <RouteDepartureRow
@@ -43,7 +66,7 @@ function renderRow({ hasFare, provider = true }: { hasFare: boolean; provider?: 
         hasEta
         hasFare={hasFare}
         isArrivingLeg={false}
-        routeInfos={{}}
+        routeInfos={routeInfos}
         faresByVariantKey={
           hasFare ? { 'kmb|1A|O|1': { hkd: 6.5, source: 'hk-bus-eta' } } : undefined
         }
@@ -98,5 +121,40 @@ describe('RouteDepartureRow header expansion', () => {
     const { container, getByText } = renderRow({ hasFare: true, provider: false })
     expect(getByText('Test Dest')).toBeTruthy()
     expect(container.querySelector('button[aria-controls][aria-expanded]')).toBeNull()
+  })
+
+  it('passes both bounds and variant keys from routeInfos to the details dialog', () => {
+    const info = (
+      bound: 'I' | 'O',
+      serviceType: string,
+      co: string,
+      orig: string
+    ): KmbRouteInfoLite => ({
+      co: co as KmbRouteInfoLite['co'],
+      route: '1A',
+      bound,
+      serviceType,
+      gtfsId: '',
+      region: '',
+      operators: [co],
+      origin: { en: orig, tc: orig, sc: orig },
+      destination: { en: 'Dest', tc: 'Dest', sc: 'Dest' },
+    })
+    capturedDialog.variants = undefined
+    renderRow({
+      hasFare: false,
+      routeInfos: {
+        'kmb|1A|O|1': info('O', '1', 'kmb', 'Outbound Origin'),
+        'kmb|1A|I|1': info('I', '1', 'kmb', 'Inbound Origin'),
+        'kmb|1A|O|2': info('O', '2', 'kmb', 'Special Origin'),
+        'ctb|1A|O|1': info('O', '1', 'ctb', 'Other Operator'),
+        'kmb|99|O|1': { ...info('O', '1', 'kmb', 'Other Route'), route: '99' },
+      },
+    })
+    expect(capturedDialog.variants).toEqual([
+      expect.objectContaining({ key: 'kmb|1A|O|1', bound: 'O', serviceType: '1' }),
+      expect.objectContaining({ key: 'kmb|1A|I|1', bound: 'I', serviceType: '1' }),
+      expect.objectContaining({ key: 'kmb|1A|O|2', bound: 'O', serviceType: '2' }),
+    ])
   })
 })

@@ -70,11 +70,12 @@ export function simplifyHeadwayWindows(
         prevHeadway = h
         continue
       }
+      const gapHeadway = gap > tolerance ? gap : null
       cur = {
         startMin: cur.startMin,
         endMin: Math.max(cur.endMin, e),
-        minHeadway: Math.min(cur.minHeadway, h, gap > 0 ? gap : Infinity),
-        maxHeadway: Math.max(cur.maxHeadway, h, gap > 0 ? gap : 0),
+        minHeadway: Math.min(cur.minHeadway, h, gapHeadway ?? Infinity),
+        maxHeadway: Math.max(cur.maxHeadway, h, gapHeadway ?? 0),
       }
       prevHeadway = h
     }
@@ -100,6 +101,12 @@ export function simplifyHeadwayWindows(
         minHeadway: nextMin,
         maxHeadway: nextMax,
       }
+      continue
+    }
+    if (gap > 0 && gap <= tolerance) {
+      // Rounding-sized gaps are boundaries, not a one-or-two-minute service.
+      merged.push({ ...cur, endMin: s })
+      cur = { startMin: s, endMin: e, minHeadway: h, maxHeadway: h }
       continue
     }
     if (gap > 0 && Math.abs(gap - cur.maxHeadway) <= tolerance) {

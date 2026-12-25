@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import {
   buildRouteDirectionTimetable,
+  buildTimetableVariantInfos,
   parseTimetableKey,
   specialHasDataForDay,
+  type TimetableRouteInfoSource,
   type TimetableVariantInfo,
 } from './route-timetable'
+import { scheduleForStop } from './lookup'
 import type { HeadwayIndex, VariantSchedule } from './types'
 
 const TST_EAST = {
@@ -140,6 +143,34 @@ const INDEX: HeadwayIndex = {
       src: ['S1'],
       span: { monday: ['0700', '0700'] },
       departures: { monday: [420] },
+    },
+    'ctb|77|O|1': {
+      src: ['A'],
+      span: { monday: ['0600', '2200'], sunday: ['0600', '2200'] },
+      headway: { monday: [[360, 1320, 15]] },
+    },
+    'ctb|77|O|2': {
+      src: ['B', 'C'],
+      span: { monday: ['0700', '1900'], sunday: ['0700', '1900'] },
+      headway: { monday: [[400, 1000, 20]] },
+      freqSrc: [0],
+      depBySrc: {
+        '1': {
+          origin: 'SIDE TERMINUS',
+          departures: { sunday: [420, 450] },
+        },
+      },
+    },
+    'gmb|8|O|1': {
+      src: ['A', 'B'],
+      span: { monday: ['0600', '2200'] },
+      headway: { monday: [[360, 1320, 15]] },
+      freqSrc: [0],
+      special: [
+        { src: 'A', origin: 'SERVED ORIGIN', departures: { monday: [500] } },
+        { src: 'B', origin: 'UNSERVED ORIGIN', departures: { monday: [600] } },
+      ],
+      stopCov: { STOP_A: [0], STOP_B: [1] },
     },
     'ctb|B5|I|1': {
       src: ['3000'],
@@ -305,6 +336,118 @@ describe('buildRouteDirectionTimetable', () => {
       [900, 1020, 30],
     ])
     expect(direction.specials.map((entry) => entry.serviceType)).toEqual(['2', '3'])
+  })
+
+  it('preserves split depBySrc groups and origins when merging same-endpoint mains', () => {
+    const sideA = { en: 'Side A', tc: 'Side A', sc: 'Side A' }
+    const sideB = { en: 'Side B', tc: 'Side B', sc: 'Side B' }
+    const direction = buildRouteDirectionTimetable(INDEX, 'ctb|77|O|1', 'O', {
+      variants: [
+        { bound: 'O', serviceType: '1', origin: sideA, destination: sideB },
+        { bound: 'O', serviceType: '2', origin: sideA, destination: sideB },
+      ],
+    })!
+    expect(direction.main?.src).toEqual(['A', 'B', 'C'])
+    expect(direction.main?.freqSrc).toEqual([1])
+    expect(direction.main?.depBySrc).toEqual({
+      '2': { origin: 'SIDE TERMINUS', departures: { sunday: [420, 450] } },
+    })
+    expect(scheduleForStop(direction.main!, null, 'sunday').departureGroups).toEqual([
+      { origin: 'SIDE TERMINUS', departures: [420, 450] },
+    ])
+  })
+
+  it('filters embedded extras by the stop coverage of their route id', () => {
+    const all = buildRouteDirectionTimetable(INDEX, 'gmb|8|O|1', 'O')!
+    expect(
+      all.specials.map((entry) => (entry.kind === 'extra' ? entry.origin : entry.serviceType))
+    ).toEqual(['SERVED ORIGIN', 'UNSERVED ORIGIN'])
+
+    const atA = buildRouteDirectionTimetable(INDEX, 'gmb|8|O|1', 'O', { stopId: 'STOP_A' })!
+    expect(atA.specials.map((entry) => (entry.kind === 'extra' ? entry.origin : ''))).toEqual([
+      'SERVED ORIGIN',
+    ])
+    expect(atA.specials[0]?.schedule.departures).toEqual({ monday: [500] })
+
+    const atB = buildRouteDirectionTimetable(INDEX, 'gmb|8|O|1', 'O', { stopId: 'STOP_B' })!
+    expect(atB.specials.map((entry) => (entry.kind === 'extra' ? entry.origin : ''))).toEqual([
+      'UNSERVED ORIGIN',
+    ])
+  })
+
+  it('keeps both bounds, keys, preferred region info and stop notes in variant metadata', () => {
+    const first = { en: 'First Region', tc: 'First Region', sc: 'First Region' }
+    const second = { en: 'Second Region', tc: 'Second Region', sc: 'Second Region' }
+    const inbound = { en: 'Inbound Origin', tc: 'Inbound Origin', sc: 'Inbound Origin' }
+    const dest = { en: 'Destination', tc: 'Destination', sc: 'Destination' }
+    const infos: Record<string, TimetableRouteInfoSource> = {
+      'kmb|1A|O|1|G1': {
+        co: 'kmb',
+        route: '1A',
+        bound: 'O',
+        serviceType: '1',
+        gtfsId: 'G1',
+        origin: first,
+        destination: dest,
+      },
+      'kmb|1A|O|1|G2': {
+        co: 'kmb',
+        route: '1A',
+        bound: 'O',
+        serviceType: '1',
+        gtfsId: 'G2',
+        origin: second,
+        destination: dest,
+      },
+      'kmb|1A|I|1|G2': {
+        co: 'kmb',
+        route: '1A',
+        bound: 'I',
+        serviceType: '1',
+        gtfsId: 'G2',
+        origin: inbound,
+        destination: dest,
+      },
+      'kmb|1A|O|2|G2': {
+        co: 'kmb',
+        route: '1A',
+        bound: 'O',
+        serviceType: '2',
+        gtfsId: 'G2',
+        origin: second,
+        destination: dest,
+      },
+      'ctb|1A|O|1|G2': {
+        co: 'ctb',
+        route: '1A',
+        bound: 'O',
+        serviceType: '1',
+        gtfsId: 'G2',
+        origin: inbound,
+        destination: dest,
+      },
+      'kmb|99|O|1': {
+        route: '99',
+        bound: 'O',
+        serviceType: '1',
+        origin: first,
+        destination: dest,
+      },
+    }
+    const note = { kind: 'via' as const, stops: ['Via Stop'], total: 1 }
+    const variants = buildTimetableVariantInfos(
+      'kmb|1A|O|1|G2',
+      infos,
+      new Map([['kmb|1A|O|2|G2', note]])
+    )
+    expect(variants.map((variant) => variant.key)).toEqual([
+      'kmb|1A|O|1|G2',
+      'kmb|1A|I|1|G2',
+      'kmb|1A|O|2|G2',
+    ])
+    expect(variants[0]?.origin).toEqual(second)
+    expect(variants[1]?.origin).toEqual(inbound)
+    expect(variants[2]?.stopNote).toEqual(note)
   })
 
   it('tracks direction availability from the index', () => {

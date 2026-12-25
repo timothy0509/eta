@@ -18,9 +18,11 @@ import { bandLabelKey, bandLabelParts, buildTimetableBands } from '@/lib/eta/hea
 import type { TimetableBand } from '@/lib/eta/headway/bands'
 import {
   buildRouteDirectionTimetable,
+  buildTimetableVariantInfos,
   parseTimetableKey,
   sameTimetableEndpoints,
   specialHasDataForDay,
+  timetableVariantKey,
   type SpecialTimetableEntry,
   type TimetableVariantInfo,
 } from '@/lib/eta/headway/route-timetable'
@@ -28,13 +30,19 @@ import { getDayType, activeHeadwayIndex, scheduleForStop } from '@/lib/eta/headw
 import type { LegacyDayType, SpecialDayDepartures, VariantSchedule } from '@/lib/eta/headway/types'
 import { useHeadwayIndex } from '@/lib/eta/headway/use-headway-schedule'
 import { useTranslations } from '@/lib/eta/i18n'
-import { getOperatorColor } from '@/lib/eta/operator-colors'
+import { fetchKmbRouteStops, fetchKmbRoutes, fetchKmbStops } from '@/lib/eta/client'
+import { getOperatorColor, normalizeOperator } from '@/lib/eta/operator-colors'
+import { usePaneStore } from '@/lib/eta/pane-store'
+import { mapRouteListCached } from '@/lib/eta/route-search-cache'
 import { fareForIndices, resolveFareVariantForStop } from '@/lib/eta/fares/lookup'
 import { useFareIndex } from '@/lib/eta/fares/use-fare-index'
 import { formatFareHkd, minsToDisplay } from '@/lib/eta/format'
 import { formatKmbRouteEndpointName } from '@/lib/eta/kmb-stop-name'
 import { pickLang } from '@/lib/eta/pick-lang'
-import { formatRouteVariantStopNote } from '@/lib/eta/route-variant-note'
+import {
+  formatRouteVariantStopNote,
+  getRouteVariantStopNotesCached,
+} from '@/lib/eta/route-variant-note'
 import {
   interleaveServiceGaps,
   simplifyHeadwayWindows,
@@ -488,7 +496,7 @@ const SpecialTimetableCard = React.memo(function SpecialTimetableCard({
         dayType={dayType}
         lang={lang}
         isToday={isToday}
-        stopId={entry.kind === 'variant' ? stopId : null}
+        stopId={stopId}
         showSpecials={false}
       />
     </section>
@@ -782,6 +790,121 @@ export function FullTimetable({
   )
 }
 
+function useResolvedRouteTimetableVariants({
+  baseKey,
+  route,
+  co,
+  lang,
+  initial,
+}: {
+  baseKey: string
+  route: string
+  co: string
+  lang: UiLanguage
+  initial?: TimetableVariantInfo[]
+}): TimetableVariantInfo[] {
+  const [loaded, setLoaded] = React.useState<{
+    key: string
+    variants: TimetableVariantInfo[]
+  } | null>(null)
+  const requestKey = `${baseKey}|${co}|${route}|${lang}`
+
+  React.useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      const pane = usePaneStore.getState()
+      const [routeList, routeStops, stops] = await Promise.all([
+        fetchKmbRoutes(),
+        pane.kmbRouteStops.length > 0 ? Promise.resolve(pane.kmbRouteStops) : fetchKmbRouteStops(),
+        pane.kmbStops.length > 0 ? Promise.resolve(pane.kmbStops) : fetchKmbStops(),
+      ])
+      if (cancelled) return
+      const normalizedCo = normalizeOperator(co)
+      const routeUpper = route.trim().toUpperCase()
+      const matched = mapRouteListCached(routeList).filter(
+        (info) =>
+          normalizeOperator(String(info.co ?? 'kmb')) === normalizedCo &&
+          String(info.route ?? '')
+            .trim()
+            .toUpperCase() === routeUpper
+      )
+      if (matched.length === 0) return
+      const records: Record<string, (typeof matched)[number]> = {}
+      const noteVariants = []
+      for (const info of matched) {
+        const key = timetableVariantKey(info)
+        if (!key) continue
+        records[key] = info
+        noteVariants.push({
+          key,
+          co: normalizeOperator(info.co),
+          route: info.route,
+          bound: info.bound,
+          serviceType: info.serviceType,
+          gtfsId: info.gtfsId,
+          operators: info.operators,
+          origin: info.origin,
+        })
+      }
+      const stopsById = new Map(stops.map((stop) => [stop.stopId, stop]))
+      const stopNotes = getRouteVariantStopNotesCached({
+        variants: noteVariants,
+        routeStops,
+        stopsById,
+        lang,
+      })
+      const next = buildTimetableVariantInfos(baseKey, records, stopNotes)
+      if (!cancelled && next.length > 0) setLoaded({ key: requestKey, variants: next })
+    }
+    void load().catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [baseKey, co, route, lang, requestKey])
+
+  return loaded?.key === requestKey ? loaded.variants : (initial ?? [])
+}
+
+/**
+ * Loads the full route-family metadata (both bounds, all service types and
+ * stop-difference notes) when the details dialog opens. Stop-search rows only
+ * have route info for the ETA rows at that stop, so opposite-bound labels and
+ * same-endpoint special descriptions need this refinement for that entry
+ * point.
+ */
+function RouteDetailsFullTimetable({
+  baseKey,
+  route,
+  co,
+  lang,
+  stopId,
+  variants,
+}: {
+  baseKey: string
+  route: string
+  co: string
+  lang: UiLanguage
+  stopId: string | null
+  variants?: TimetableVariantInfo[]
+}) {
+  const resolved = useResolvedRouteTimetableVariants({
+    baseKey,
+    route,
+    co,
+    lang,
+    initial: variants,
+  })
+  return (
+    <FullTimetable
+      baseKey={baseKey}
+      lang={lang}
+      stopId={stopId}
+      variants={resolved}
+      currentKey={baseKey}
+    />
+  )
+}
+
 /** Fare card value: both weekday and holiday fares on applicable routes. */
 export function RouteFareSummary({
   baseKey,
@@ -916,12 +1039,13 @@ export function RouteDetailsDialog({
               <CalendarDays className="h-3.5 w-3.5" aria-hidden />
               {t('kmb.scheduleFullTitle')}
             </div>
-            <FullTimetable
+            <RouteDetailsFullTimetable
               baseKey={baseKey}
+              route={route}
+              co={co}
               lang={lang}
               stopId={stopId}
               variants={variants}
-              currentKey={baseKey}
             />
           </section>
         </div>

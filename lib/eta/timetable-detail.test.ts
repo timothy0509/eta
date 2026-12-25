@@ -114,6 +114,20 @@ describe('simplifyHeadwayWindows', () => {
     ])
   })
 
+  it('treats rounding-sized gaps as contiguous instead of a fake frequency period', () => {
+    const windows = [
+      [360, 420, 20],
+      [422, 480, 25],
+    ] as [number, number, number][]
+    expect(simplifyHeadwayWindows(windows, 3)).toEqual([
+      { startMin: 360, endMin: 422, minHeadway: 20, maxHeadway: 20 },
+      { startMin: 422, endMin: 480, minHeadway: 25, maxHeadway: 25 },
+    ])
+    expect(simplifyHeadwayWindows(windows, 1)).toEqual([
+      { startMin: 360, endMin: 480, minHeadway: 20, maxHeadway: 25 },
+    ])
+  })
+
   it('extends the next period when the gap matches its headway', () => {
     const windows = [
       [360, 420, 20],

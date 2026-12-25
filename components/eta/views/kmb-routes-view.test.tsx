@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { KeepAlivePanel } from '@/components/eta/keep-alive-panel'
 import { KmbRoutesView } from '@/components/eta/views/kmb-routes-view'
 import { getEtaDbHolidays, getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
 import type { FareIndex } from '@/lib/eta/fares/types'
@@ -224,6 +225,28 @@ describe('KmbRoutesView auto-refresh', () => {
 
     visibilityState = 'visible'
     document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBeGreaterThan(baseline)
+  })
+
+  it('pauses polling while its nav tab is hidden and reloads on return', async () => {
+    const view = (active: boolean) => (
+      <KeepAlivePanel panelKey="routes:kmb" active={active}>
+        <KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} autoRefreshSeconds={15} />
+      </KeepAlivePanel>
+    )
+    const { rerender } = render(view(true))
+    await settle()
+    expect(screen.getAllByText('Chung Wa Road').length).toBeGreaterThan(0)
+
+    const baseline = vi.mocked(fetchKmbStopEtas).mock.calls.length
+    expect(baseline).toBeGreaterThan(0)
+
+    rerender(view(false))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBe(baseline)
+
+    rerender(view(true))
     await vi.advanceTimersByTimeAsync(500)
     expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBeGreaterThan(baseline)
   })

@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/eta/empty-state'
 import { ResultsSkeleton } from '@/components/eta/results-skeleton'
 import { StaggerList, staggerClassForIndex } from '@/components/eta/stagger-list'
 import { useGeolocation, type GeolocationErrorCode } from '@/components/eta/use-geolocation'
+import { useNavTabActive } from '@/components/eta/keep-alive-panel'
 import { fetchKmbStops } from '@/lib/eta/client'
 import { computeNearbyStops, formatDistanceKm, haversineDistanceKm } from '@/lib/eta/geo'
 import { usePaneStore } from '@/lib/eta/pane-store'
@@ -71,17 +72,15 @@ function NearbyMapControls({
   onToggleFollow: () => void
   disableFollow?: boolean
 }) {
+  const radiusId = React.useId()
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3">
       <div className="flex min-w-48 flex-1 items-center gap-3">
-        <label
-          className="text-on-surface-variant m3-label-md whitespace-nowrap"
-          htmlFor="nearby-radius"
-        >
+        <label className="text-on-surface-variant m3-label-md whitespace-nowrap" htmlFor={radiusId}>
           {t('common.searchRadius')}
         </label>
         <input
-          id="nearby-radius"
+          id={radiusId}
           type="range"
           min={NEARBY_SLIDER_MIN_KM}
           max={NEARBY_SLIDER_MAX_KM}
@@ -297,6 +296,7 @@ function KmbNearbyWithLocation({
   onSelectStopGroup?: NearbyViewProps['onSelectStopGroup']
   t: (key: string) => string
 }) {
+  const tabActive = useNavTabActive()
   const [following, setFollowing] = React.useState(false)
   const {
     location,
@@ -304,7 +304,7 @@ function KmbNearbyWithLocation({
     error: locationError,
     refresh,
   } = useGeolocation({
-    watch: following,
+    watch: following && tabActive,
   })
   return (
     <KmbNearbyView
@@ -330,6 +330,7 @@ function MtrNearbyWithLocation({
   onSelectMtrStation?: NearbyViewProps['onSelectMtrStation']
   t: (key: string) => string
 }) {
+  const tabActive = useNavTabActive()
   const [following, setFollowing] = React.useState(false)
   const {
     location,
@@ -337,7 +338,7 @@ function MtrNearbyWithLocation({
     error: locationError,
     refresh,
   } = useGeolocation({
-    watch: following,
+    watch: following && tabActive,
   })
   return (
     <MtrNearbyView
@@ -363,6 +364,7 @@ function LrtNearbyWithLocation({
   onSelectLrtStation?: NearbyViewProps['onSelectLrtStation']
   t: (key: string) => string
 }) {
+  const tabActive = useNavTabActive()
   const [following, setFollowing] = React.useState(false)
   const {
     location,
@@ -370,7 +372,7 @@ function LrtNearbyWithLocation({
     error: locationError,
     refresh,
   } = useGeolocation({
-    watch: following,
+    watch: following && tabActive,
   })
   return (
     <LrtNearbyView

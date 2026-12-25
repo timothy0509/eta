@@ -3,6 +3,7 @@
 import { MapPin, TrainFront } from 'lucide-react'
 import * as React from 'react'
 
+import { useNavTabActive } from '@/components/eta/keep-alive-panel'
 import {
   RouteStopCard,
   RouteStopTimeline,
@@ -199,6 +200,7 @@ export function MtrRoutesView({
   autoRefreshSeconds?: number
 }) {
   const { t } = useTranslations(lang)
+  const tabActive = useNavTabActive()
   const [selectedLine, setSelectedLine] = React.useState<string | null>(null)
   const [mtrRoutes, setMtrRoutes] = React.useState<RouteListEntry[]>([])
   const [routesLoading, setRoutesLoading] = React.useState(true)
@@ -266,6 +268,7 @@ export function MtrRoutesView({
   }, [currentVariant])
 
   React.useEffect(() => {
+    if (!tabActive) return
     if (!selectedLine || stationStas.length === 0) return
 
     let cancelled = false
@@ -325,7 +328,7 @@ export function MtrRoutesView({
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [selectedLine, stationStas, lang, autoRefreshSeconds])
+  }, [selectedLine, stationStas, lang, autoRefreshSeconds, tabActive])
 
   const lineColor = selectedLine ? getLineColor(selectedLine) : LINE_COLOR_FALLBACK
 

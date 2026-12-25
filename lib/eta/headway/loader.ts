@@ -138,9 +138,10 @@ let inflight: Promise<HeadwayIndex | null> | undefined
 /**
  * Snapshot URL version. Bump when the data shape changes so clients that
  * cached the old file with force-cache fetch the new one. v3 folded Mon-Fri
- * into `weekday`; v4 carries each calendar day separately.
+ * into `weekday`; v4 carries each calendar day separately; v5 separates
+ * special workings into their own service-type variants.
  */
-const HEADWAY_SNAPSHOT_VERSION = 4
+const HEADWAY_SNAPSHOT_VERSION = 5
 const HEADWAY_SNAPSHOT_URL = `/headway/headway.json?v=${HEADWAY_SNAPSHOT_VERSION}`
 
 /**

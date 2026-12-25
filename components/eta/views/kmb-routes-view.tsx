@@ -1329,9 +1329,13 @@ export function KmbRoutesView({
   }, [autoRouteKey, initialSelection, routes])
 
   const selectedRouteKey =
-    manualSelection.sourceKey === initialKey ? manualSelection.routeKey : autoRouteKey
+    manualSelection.sourceKey === initialKey || initialKey === ''
+      ? manualSelection.routeKey
+      : autoRouteKey
   const selectedVariant =
-    manualSelection.sourceKey === initialKey ? manualSelection.variant : autoVariant
+    manualSelection.sourceKey === initialKey || initialKey === ''
+      ? manualSelection.variant
+      : autoVariant
 
   const setSelectedRouteKey = React.useCallback(
     (routeKey: RouteSelection | null) => {

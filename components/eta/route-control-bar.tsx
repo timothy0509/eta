@@ -200,6 +200,8 @@ type BarProps<T extends RouteControlOption> = SelectProps<T> & {
   /** Base variant key for the timetable lookup: co|route|bound|serviceType. */
   variantKey: string
   onSave: () => void
+  /** Hide the direction/variant picker when the surrounding UI already picks it. */
+  showVariantSelect?: boolean
 }
 
 /**
@@ -210,6 +212,8 @@ type BarProps<T extends RouteControlOption> = SelectProps<T> & {
  * timetable and save labels hide first (icons stay, names kept in
  * `aria-label`), freeing that width for the variant button on any screen
  * size. Only when the destination still does not fit does it truncate.
+ * Without the variant select the timetable and save split the row evenly
+ * with their labels visible.
  */
 export function RouteControlBar<T extends RouteControlOption>({
   lang,
@@ -219,6 +223,7 @@ export function RouteControlBar<T extends RouteControlOption>({
   showOperator = false,
   variantKey,
   onSave,
+  showVariantSelect = true,
   className,
 }: BarProps<T>) {
   const { t } = useTranslations(lang)
@@ -239,7 +244,7 @@ export function RouteControlBar<T extends RouteControlOption>({
   const checkTruncation = React.useCallback(() => {
     const bar = barRef.current
     const destination = destinationRef.current
-    if (!bar || !destination) return
+    if (!showVariantSelect || !bar || !destination) return
     const sides = Array.from(bar.querySelectorAll('[data-collapsible-button]')).filter(
       (el): el is HTMLElement => el instanceof HTMLElement
     )
@@ -263,7 +268,7 @@ export function RouteControlBar<T extends RouteControlOption>({
       compactRef.current = false
       setCompact(false)
     }
-  }, [])
+  }, [showVariantSelect])
 
   // Text changes (variant, language) do not resize the constrained span, so
   // the observer below would miss them: re-check when that identity changes.
@@ -276,7 +281,7 @@ export function RouteControlBar<T extends RouteControlOption>({
   // Window resizes, font loads, and panel width changes resize the bar or the
   // destination span and land here.
   React.useEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return
+    if (!showVariantSelect || typeof ResizeObserver === 'undefined') return
     const bar = barRef.current
     const destination = destinationRef.current
     if (!bar || !destination) return
@@ -284,33 +289,37 @@ export function RouteControlBar<T extends RouteControlOption>({
     observer.observe(bar)
     observer.observe(destination)
     return () => observer.disconnect()
-  }, [checkTruncation])
+  }, [checkTruncation, showVariantSelect])
+
+  const sideFlexClass = showVariantSelect && compact ? 'flex-none' : 'flex-[1_1_0%]'
 
   return (
     <div ref={barRef} className={cn('flex min-w-0 items-center gap-2', className)}>
-      <RouteVariantSelect
-        lang={lang}
-        options={options}
-        currentKey={currentKey}
-        onSelect={onSelect}
-        showOperator={showOperator}
-        destinationRef={destinationRef}
-        className="min-w-0 flex-[2_1_0%]"
-      />
+      {showVariantSelect ? (
+        <RouteVariantSelect
+          lang={lang}
+          options={options}
+          currentKey={currentKey}
+          onSelect={onSelect}
+          showOperator={showOperator}
+          destinationRef={destinationRef}
+          className="min-w-0 flex-[2_1_0%]"
+        />
+      ) : null}
       <RouteScheduleSection
         variantKey={variantKey}
         lang={lang}
         variants={options}
         currentKey={currentKey}
         bar
-        labelClassName={compact ? 'hidden' : undefined}
-        className={cn('min-w-11 overflow-hidden', compact ? 'flex-none' : 'flex-[1_1_0%]')}
+        labelClassName={showVariantSelect && compact ? 'hidden' : undefined}
+        className={cn('min-w-11 overflow-hidden', sideFlexClass)}
       />
       <FavoriteSaveButton
         onSave={onSave}
         label={t('common.save')}
-        className={cn('min-w-11 overflow-hidden px-3', compact ? 'flex-none' : 'flex-[1_1_0%]')}
-        labelClassName={cn('whitespace-nowrap', compact && 'hidden')}
+        className={cn('min-w-11 overflow-hidden px-3', sideFlexClass)}
+        labelClassName={cn('whitespace-nowrap', showVariantSelect && compact && 'hidden')}
       />
     </div>
   )

@@ -2168,6 +2168,7 @@ export function KmbRoutesView({
                           currentKey={currentVariant.key}
                           onSelect={setSelectedVariant}
                           showOperator={showOperatorInVariants}
+                          showVariantSelect={false}
                           variantKey={`${normalizeOperator(currentVariant.co)}|${currentVariant.route.toUpperCase()}|${currentVariant.bound}|${currentVariant.serviceType}`}
                           onSave={onSaveRoute}
                         />

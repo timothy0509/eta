@@ -340,6 +340,34 @@ describe('RouteControlBar', () => {
     unmount()
   })
 
+  it('splits the row evenly with labels visible when the variant picker is hidden', () => {
+    const { getByRole, queryByRole, unmount } = render(
+      <RouteControlBar
+        lang="en"
+        options={OPTIONS}
+        currentKey={OPTIONS[0]!.key}
+        onSelect={() => {}}
+        showVariantSelect={false}
+        variantKey="kmb|14D|O|1"
+        onSave={() => {}}
+      />
+    )
+    expect(queryByRole('button', { name: 'Outbound Choi Hung' })).toBeNull()
+    const schedule = getByRole('button', { name: 'Timetable' })
+    const save = getByRole('button', { name: 'Save' })
+    expect(schedule.className).toContain('flex-[1_1_0%]')
+    expect(save.className).toContain('flex-[1_1_0%]')
+    const scheduleLabel = Array.from(schedule.querySelectorAll('span')).find((span) =>
+      span.textContent?.includes('Timetable')
+    )
+    expect(scheduleLabel?.className ?? '').not.toContain('hidden')
+    const label = Array.from(save.querySelectorAll('span')).find((span) =>
+      span.textContent?.includes('Save')
+    )
+    expect(label?.className ?? '').not.toContain('hidden')
+    unmount()
+  })
+
   it('hides the side labels while the destination truncates, then restores them', () => {
     // jsdom has neither layout nor ResizeObserver: stub the observer and fake
     // the measurements the bar reads.

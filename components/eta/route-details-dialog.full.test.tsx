@@ -233,6 +233,55 @@ describe('FullTimetable direction and special sections', () => {
     // The weekday-only special belongs to the outbound direction.
     expect(queryByRole('button', { name: /Special departure timetables/ })).toBeNull()
   })
+
+  it('keeps the direction button on one row without a separate Direction label', () => {
+    const { getByRole, queryByText } = render(
+      <FullTimetable baseKey="kmb|603|O|1" lang="en" variants={VARIANTS} />
+    )
+    expect(queryByText('Direction')).toBeNull()
+    const toggle = getByRole('button', { name: 'Switch to Inbound timetable' })
+    expect(toggle.className).toContain('w-full')
+  })
+
+  it('wraps day bands instead of scrolling them horizontally', () => {
+    const weekday = ['0600', '2200'] as [string, string]
+    const saturday = ['0600', '2300'] as [string, string]
+    const sunday = ['0700', '2300'] as [string, string]
+    const dayTable = <T,>(make: (day: (typeof ALL_DAYS)[number]) => T) =>
+      Object.fromEntries(ALL_DAYS.map((day) => [day, make(day)])) as Record<
+        (typeof ALL_DAYS)[number],
+        T
+      >
+    const banded: VariantSchedule = {
+      src: ['banded'],
+      span: dayTable((day) =>
+        day === 'saturday' ? saturday : day === 'sunday' || day === 'holiday' ? sunday : weekday
+      ),
+      headway: dayTable(() => [[360, 1380, 15]] as [number, number, number][]),
+    }
+    indexRef.current = {
+      updated: '2026-12-21',
+      holidays: [],
+      variants: { 'kmb|118|O|1': banded },
+    }
+    const { getByRole, getByText } = render(
+      <FullTimetable
+        baseKey="kmb|118|O|1"
+        lang="en"
+        variants={[
+          { co: 'kmb', bound: 'O', serviceType: '1', origin: PING_TIN, destination: CENTRAL },
+        ]}
+      />
+    )
+    const group = getByRole('group', { name: 'Full timetable' })
+    expect(group.className).toContain('flex-wrap')
+    expect(group.className).not.toContain('overflow-x-auto')
+    expect(getByRole('button', { name: /Weekdays/ })).not.toBeNull()
+    expect(getByRole('button', { name: /Saturdays/ })).not.toBeNull()
+    fireEvent.click(getByRole('button', { name: /Sundays & holidays/ }))
+    expect(getByText('07:00')).not.toBeNull()
+    expect(getByText('23:00')).not.toBeNull()
+  })
 })
 
 describe('TimetableTable service gaps', () => {

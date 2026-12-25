@@ -637,14 +637,13 @@
       rotate var(--ui-dur-md) var(--ui-ease-out);
   }
 
-  /* Expandable panels: JS flips clip-path and transforms so opening a panel
-     never transitions grid rows or lays out its contents on each frame. */
+  /* Expandable panels keep a grid-row transition as the fallback for panels
+     without a JS animation driver and for browsers without WAAPI. JS-driven
+     panels set transition: none inline while they run clip-path and transform
+     animations. */
   .ui-expand-panel {
     contain: layout paint;
-  }
-
-  .ui-expand-panel.ui-expand-flip {
-    transition: none;
+    transition: grid-template-rows 260ms var(--ui-ease-out);
   }
 
   .ui-expand-panel[aria-hidden='true'] .ui-expand-inner {

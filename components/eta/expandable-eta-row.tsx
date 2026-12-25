@@ -105,7 +105,7 @@ export function ExpandableEtaRow({
     if (frame) cancelActiveFrameSession(frame)
     cleanupRef.current?.()
     cleanupRef.current = null
-    if (prefersReducedMotion()) {
+    if (prefersReducedMotion() || typeof surface.animate !== 'function') {
       if (isSwap) lastHeightRef.current = surface.getBoundingClientRect().height
       return
     }
@@ -131,7 +131,6 @@ export function ExpandableEtaRow({
     let frameDelta = 0
     let railNew: ReturnType<typeof readRails> = null
     let railOld: ReturnType<typeof readRails> = null
-    let delta = 0
     let startCut = 0
     let endCut = 0
     let followerShift = 0
@@ -144,40 +143,28 @@ export function ExpandableEtaRow({
         inner.style.transition = ''
         return
       }
+      let layoutHeight = finalHeight
       if (isExpanding) {
-        const heightDelta = finalHeight - previousHeight
-        if (heightDelta <= 0.5) {
-          panel.style.transition = ''
-          panel.style.gridTemplateRows = ''
-          inner.style.transition = ''
-          lastHeightRef.current = finalHeight
-          return
+        if (previousHeight > layoutHeight + 0.5) {
+          surface.style.minHeight = `${previousHeight}px`
+          layoutHeight = surface.getBoundingClientRect().height
         }
-        delta = heightDelta
-        startCut = heightDelta
-        endCut = 0
-        followerShift = -heightDelta
-        followerEndShift = 0
       } else {
-        // Hold the expanded panel while the new header content is measured,
-        // then clip down to the collapsed height.
+        // Hold the expanded panel while the new header content is measured.
         panel.style.gridTemplateRows = '1fr'
-        const heldHeight = surface.getBoundingClientRect().height
-        const start = Math.max(0, heldHeight - previousHeight)
-        const end = Math.max(0, heldHeight - finalHeight)
-        if (end - start <= 0.5) {
-          panel.style.transition = ''
-          panel.style.gridTemplateRows = ''
-          inner.style.transition = ''
-          lastHeightRef.current = finalHeight
-          return
+        layoutHeight = surface.getBoundingClientRect().height
+        const neededHeight = Math.max(previousHeight, finalHeight)
+        if (neededHeight > layoutHeight + 0.5) {
+          surface.style.minHeight = `${neededHeight}px`
+          layoutHeight = surface.getBoundingClientRect().height
         }
-        delta = end - start
-        startCut = start
-        endCut = end
-        followerShift = -start
-        followerEndShift = -end
       }
+      const start = Math.max(0, layoutHeight - previousHeight)
+      const end = Math.max(0, layoutHeight - finalHeight)
+      startCut = start
+      endCut = end
+      followerShift = -start
+      followerEndShift = -end
     } else {
       // Measure both geometries directly so collapse triggered by opening
       // another row animates too, without relying on this row being clicked.
@@ -205,7 +192,7 @@ export function ExpandableEtaRow({
           frameDelta = Math.max(0, frame.getBoundingClientRect().height - frameCollapsed)
         }
       }
-      delta = expandedHeight - collapsedHeight
+      const delta = expandedHeight - collapsedHeight
       if (delta <= 0.5) {
         panel.style.transition = ''
         panel.style.gridTemplateRows = ''
@@ -288,6 +275,7 @@ export function ExpandableEtaRow({
       }
       surface.style.clipPath = ''
       surface.style.willChange = ''
+      surface.style.minHeight = ''
       panel.style.transition = ''
       panel.style.gridTemplateRows = ''
       inner.style.transition = ''
@@ -383,7 +371,6 @@ export function ExpandableEtaRow({
             id={panelId}
             className={cn(
               'ui-expand-panel grid motion-reduce:transition-none',
-              animateFlip ? 'ui-expand-flip' : '',
               expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
             )}
             aria-hidden={!expanded}

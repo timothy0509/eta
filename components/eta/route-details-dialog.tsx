@@ -568,7 +568,7 @@ function SpecialTimetablesSection({
         aria-hidden={!open}
         inert={!open}
         className={cn(
-          'ui-expand-panel ui-expand-flip grid motion-reduce:transition-none',
+          'ui-expand-panel grid motion-reduce:transition-none',
           open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
         )}
       >

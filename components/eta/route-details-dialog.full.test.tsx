@@ -159,7 +159,6 @@ describe('FullTimetable direction and special sections', () => {
       ) as HTMLElement
       const surface = panel.parentElement as HTMLElement
       const inner = panel.querySelector<HTMLElement>('.ui-expand-inner') as HTMLElement
-      expect(panel.className).toContain('ui-expand-flip')
 
       const rect = (height: number): DOMRect =>
         ({
@@ -184,6 +183,7 @@ describe('FullTimetable direction and special sections', () => {
       })
 
       fireEvent.click(toggle)
+      expect(panel.style.transition).toBe('none')
       const clip = calls.find((call) => call.target === surface)
       expect(clip?.frames).toEqual([
         { clipPath: 'inset(0px 0px 146px 0px round 16px)' },

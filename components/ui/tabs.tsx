@@ -29,6 +29,8 @@ function TabsList({
   ...props
 }: TabsListProps) {
   const listRef = React.useRef<HTMLDivElement>(null)
+  const indicatorRef = React.useRef<HTMLSpanElement>(null)
+  const indicatorAnimationRef = React.useRef<Animation | null>(null)
   const [indicator, setIndicator] = React.useState<{
     left: number
     top: number
@@ -36,6 +38,7 @@ function TabsList({
     height: number
     visible: boolean
   }>({ left: 0, top: 0, width: 0, height: 0, visible: false })
+  const prevIndicatorRef = React.useRef(indicator)
 
   const updateIndicator = React.useCallback(() => {
     if (!withIndicator) return
@@ -60,6 +63,67 @@ function TabsList({
       visible: true,
     })
   }, [withIndicator])
+
+  React.useEffect(() => {
+    return () => {
+      indicatorAnimationRef.current?.cancel()
+      indicatorAnimationRef.current = null
+    }
+  }, [])
+
+  React.useLayoutEffect(() => {
+    const previous = prevIndicatorRef.current
+    prevIndicatorRef.current = indicator
+    const element = indicatorRef.current
+    if (!indicator.visible || !previous.visible || !element) {
+      indicatorAnimationRef.current?.cancel()
+      indicatorAnimationRef.current = null
+      return
+    }
+    indicatorAnimationRef.current?.cancel()
+    indicatorAnimationRef.current = null
+    if (typeof element.animate !== 'function') return
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return
+    }
+    const scaleX = previous.width > 0 && indicator.width > 0 ? previous.width / indicator.width : 1
+    const scaleY =
+      previous.height > 0 && indicator.height > 0 ? previous.height / indicator.height : 1
+    const dx = previous.left - indicator.left
+    const dy = previous.top - indicator.top
+    if (
+      Math.abs(dx) <= 0.5 &&
+      Math.abs(dy) <= 0.5 &&
+      Math.abs(scaleX - 1) <= 0.005 &&
+      Math.abs(scaleY - 1) <= 0.005
+    ) {
+      return
+    }
+    const animation = element.animate(
+      [
+        {
+          transform: `translate3d(${previous.left}px, ${previous.top}px, 0) scale(${scaleX}, ${scaleY})`,
+        },
+        {
+          transform: `translate3d(${indicator.left}px, ${indicator.top}px, 0) scale(1, 1)`,
+        },
+      ],
+      { duration: 200, easing: 'ease-out', fill: 'both' }
+    )
+    indicatorAnimationRef.current = animation
+    animation.finished
+      .then(() => {
+        if (indicatorAnimationRef.current === animation) {
+          indicatorAnimationRef.current = null
+          animation.cancel()
+        }
+      })
+      .catch(() => {})
+  }, [indicator])
 
   React.useLayoutEffect(() => {
     if (!withIndicator) return
@@ -104,9 +168,10 @@ function TabsList({
     >
       {withIndicator && indicator.visible ? (
         <span
+          ref={indicatorRef}
           aria-hidden="true"
           className={cn(
-            'bg-background dark:border-input dark:bg-input/30 pointer-events-none absolute top-0 left-0 z-0 rounded-md border border-transparent shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none',
+            'bg-background dark:border-input dark:bg-input/30 pointer-events-none absolute top-0 left-0 z-0 origin-top-left rounded-md border border-transparent shadow-sm will-change-transform',
             indicatorClassName
           )}
           style={{

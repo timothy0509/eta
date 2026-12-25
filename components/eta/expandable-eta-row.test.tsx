@@ -36,6 +36,31 @@ describe('ExpandableEtaRow', () => {
     expect(panel?.getAttribute('aria-hidden')).toBe('false')
     expect(panel?.className).toContain('grid-rows-[1fr]')
   })
+
+  it('falls back without mutating inline geometry when Web Animations is unavailable', () => {
+    const originalAnimate = Element.prototype.animate
+    delete (Element.prototype as { animate?: unknown }).animate
+    try {
+      const { getByLabelText, container } = render(<Harness />)
+      const button = getByLabelText('Toggle panel')
+      expect(() => fireEvent.click(button)).not.toThrow()
+      const panel = container.querySelector('[id]') as HTMLElement
+      expect(panel.className).toContain('grid-rows-[1fr]')
+      expect(panel.style.transition).toBe('')
+      expect(panel.style.gridTemplateRows).toBe('')
+      expect(panel.querySelector('.ui-expand-inner')?.getAttribute('style')).toBeNull()
+    } finally {
+      if (originalAnimate) {
+        Object.defineProperty(Element.prototype, 'animate', {
+          configurable: true,
+          writable: true,
+          value: originalAnimate,
+        })
+      } else {
+        delete (Element.prototype as { animate?: unknown }).animate
+      }
+    }
+  })
 })
 
 type AnimateCall = {
@@ -254,6 +279,76 @@ describe('ExpandableEtaRow frame batching', () => {
     expect(geometry.frameBg.style.transform).toBe('')
     expect(geometry.frameBg.style.transformOrigin).toBe('')
     expect(geometry.frameBg.style.willChange).toBe('')
+  })
+
+  it('still fades swapped content when the net height change is zero', async () => {
+    function BalancedSwapHarness() {
+      const [expanded, setExpanded] = useState(false)
+      return (
+        <ExpandableEtaRow
+          expanded={expanded}
+          onToggle={() => setExpanded((value) => !value)}
+          toggleLabel="Balanced swap row"
+          animateFlip="swap"
+          panel={<div>Replacement panel</div>}
+        >
+          <div>{expanded ? 'Short header' : 'Tall header with summary'}</div>
+        </ExpandableEtaRow>
+      )
+    }
+
+    const originalRect = Element.prototype.getBoundingClientRect
+    Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: function () {
+        if (this instanceof HTMLElement) {
+          const button = this.querySelector<HTMLElement>('button[aria-label="Balanced swap row"]')
+          const panel = button
+            ? document.getElementById(button.getAttribute('aria-controls') ?? '')
+            : null
+          if (button && panel) {
+            const expanded = button.getAttribute('aria-expanded') === 'true'
+            const rows =
+              panel.style.gridTemplateRows ||
+              (panel.className.includes('grid-rows-[1fr]') ? '1fr' : '0fr')
+            const height = (expanded ? 40 : 140) + (rows === '1fr' ? 100 : 0)
+            return {
+              x: 0,
+              y: 0,
+              left: 0,
+              top: 0,
+              width: 300,
+              height,
+              right: 300,
+              bottom: height,
+              toJSON: () => ({}),
+            } as DOMRect
+          }
+        }
+        return originalRect.call(this)
+      },
+    })
+
+    try {
+      const { getByLabelText } = render(<BalancedSwapHarness />)
+      fireEvent.click(getByLabelText('Balanced swap row'))
+      const fade = animateCalls.find((call) => call.frames[0] && 'opacity' in call.frames[0])
+      expect(fade?.frames).toEqual([
+        { opacity: 0, transform: 'translateY(-6px)' },
+        { opacity: 1, transform: 'translateY(0)' },
+      ])
+      expect(fade).toBeTruthy()
+      await resolveAllAnimations()
+    } finally {
+      if (originalRect) {
+        Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+          configurable: true,
+          writable: true,
+          value: originalRect,
+        })
+      }
+    }
   })
 
   it('handles a header whose height swaps between collapsed and expanded states', async () => {

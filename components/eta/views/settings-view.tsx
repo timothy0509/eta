@@ -197,7 +197,7 @@ function SettingsAccordionCard({
         aria-hidden={!expanded}
         inert={!expanded}
         className={cn(
-          'ui-expand-panel ui-expand-flip grid motion-reduce:transition-none',
+          'ui-expand-panel grid motion-reduce:transition-none',
           expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
         )}
       >

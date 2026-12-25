@@ -94,7 +94,7 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
     </div>
   ) : null
 
-  const routeHeader = ({ showEta, showSubtitle }: { showEta: boolean; showSubtitle: boolean }) => (
+  const routeHeader = ({ showEta }: { showEta: boolean }) => (
     <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <span
@@ -116,26 +116,7 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
           >
             {dest || t('common.route')}
           </Marquee>
-          {trainInfoNode ? (
-            <div
-              className={cn(
-                'ui-expand-panel grid motion-reduce:transition-none',
-                showSubtitle ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
-              )}
-              aria-hidden={!showSubtitle}
-            >
-              <div className="min-h-0 overflow-hidden">
-                <div
-                  className={cn(
-                    'ui-expand-inner pt-0.5',
-                    showSubtitle ? 'translate-y-0' : '-translate-y-0.5'
-                  )}
-                >
-                  {trainInfoNode}
-                </div>
-              </div>
-            </div>
-          ) : null}
+          {trainInfoNode ? <div className="pt-0.5">{trainInfoNode}</div> : null}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
@@ -199,11 +180,8 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
   }
 
   const etaPanel = (
-    <div className="space-y-2">
-      <div className="flex justify-center gap-1.5 pb-0.5 sm:gap-2">
-        {visibleItems.map((entry, entryIdx) => etaTile(entry, entryIdx))}
-      </div>
-      <div className="flex min-h-8 min-w-0 flex-1 items-center">{trainInfoNode}</div>
+    <div className="flex justify-center gap-1.5 pb-0.5 sm:gap-2">
+      {visibleItems.map((entry, entryIdx) => etaTile(entry, entryIdx))}
     </div>
   )
 
@@ -221,7 +199,7 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
           aria-hidden
         />
         <div className="space-y-2.5 pl-4">
-          {routeHeader({ showEta: false, showSubtitle: true })}
+          {routeHeader({ showEta: false })}
           <div className="text-on-surface-variant m3-body-md flex items-center gap-2">
             <Info className="h-4 w-4 shrink-0" />
             {formatNoScheduledText(t)}
@@ -246,7 +224,7 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
           style={{ backgroundColor: routeColor }}
           aria-hidden
         />
-        <div className="space-y-2.5 pl-4">{routeHeader({ showEta: true, showSubtitle: true })}</div>
+        <div className="space-y-2.5 pl-4">{routeHeader({ showEta: true })}</div>
       </div>
     )
   }
@@ -260,7 +238,7 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
       panel={etaPanel}
       toggleLabel={`${routeNo} ${dest ?? ''}`.trim()}
     >
-      {routeHeader({ showEta: !isExpanded, showSubtitle: !isExpanded })}
+      {routeHeader({ showEta: !isExpanded })}
     </ExpandableEtaRow>
   )
 })
@@ -417,7 +395,7 @@ export const LrtResults = React.memo(function LrtResults({
               <span className="font-tabular">{schedule.system_time ?? ''}</span>
             </div>
 
-            <StaggerList className="space-y-0">
+            <StaggerList data-expand-frame className="space-y-0">
               {platformGroups.map((p, idx) => (
                 <LrtPlatformSection
                   key={p.platform_id}

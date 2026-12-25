@@ -6,7 +6,7 @@ import { FullTimetable, TimetableTable } from '@/components/eta/route-details-di
 import type { HeadwayIndex, VariantSchedule } from '@/lib/eta/headway/types'
 import type { TimetableVariantInfo } from '@/lib/eta/headway/route-timetable'
 import { ALL_DAYS } from '@/lib/eta/headway/bands'
-import { fireEvent, render } from '@/lib/test-utils'
+import { act, fireEvent, render } from '@/lib/test-utils'
 
 const indexRef = vi.hoisted(() => ({ current: null as HeadwayIndex | null }))
 
@@ -113,6 +113,120 @@ describe('FullTimetable direction and special sections', () => {
     expect(getAllByText('07:42').length).toBeGreaterThan(0)
     expect(getAllByText('07:54').length).toBeGreaterThan(0)
     expect(queryByRole('heading', { name: /Kai Tak/ })).toBeNull()
+  })
+
+  it('animates the special timetable panel with clip-path and transforms instead of grid rows', async () => {
+    type Call = {
+      target: Element
+      frames: Keyframe[]
+      options: KeyframeAnimationOptions
+      cancel: ReturnType<typeof vi.fn>
+      resolveFinished: () => void
+    }
+    const calls: Call[] = []
+    const originalAnimate = Element.prototype.animate
+    Object.defineProperty(Element.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (frames: Keyframe[], options?: KeyframeAnimationOptions) {
+        let resolveFinished!: () => void
+        const finished = new Promise<void>((resolve) => {
+          resolveFinished = resolve
+        })
+        const call: Call = {
+          target: this as Element,
+          frames,
+          options: options ?? {},
+          cancel: vi.fn(resolveFinished),
+          resolveFinished,
+        }
+        calls.push(call)
+        return {
+          cancel: call.cancel,
+          finished,
+          playState: 'running',
+        } as unknown as Animation
+      },
+    })
+
+    try {
+      const { getByRole } = render(
+        <FullTimetable baseKey="kmb|603|O|1" lang="en" variants={VARIANTS} />
+      )
+      const toggle = getByRole('button', { name: /Special departure timetables/ })
+      const panel = document.getElementById(
+        toggle.getAttribute('aria-controls') ?? ''
+      ) as HTMLElement
+      const surface = panel.parentElement as HTMLElement
+      const inner = panel.querySelector<HTMLElement>('.ui-expand-inner') as HTMLElement
+
+      const rect = (height: number): DOMRect =>
+        ({
+          x: 0,
+          y: 0,
+          left: 0,
+          top: 0,
+          width: 300,
+          height,
+          right: 300,
+          bottom: height,
+          toJSON: () => ({}),
+        }) as DOMRect
+      Object.defineProperty(surface, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => {
+          const rows =
+            panel.style.gridTemplateRows ||
+            (panel.className.includes('grid-rows-[1fr]') ? '1fr' : '0fr')
+          return rect(rows === '1fr' ? 200 : 54)
+        },
+      })
+
+      fireEvent.click(toggle)
+      expect(panel.style.transition).toBe('none')
+      const clip = calls.find((call) => call.target === surface)
+      expect(clip?.frames).toEqual([
+        { clipPath: 'inset(0px 0px 146px 0px round 16px)' },
+        { clipPath: 'inset(0px 0px 0px 0px round 16px)' },
+      ])
+      const fade = calls.find((call) => call.target === inner)
+      expect(fade?.frames[0]).toEqual({ opacity: 0, transform: 'translateY(-6px)' })
+      expect(surface.style.clipPath).toContain('inset(')
+
+      await act(async () => {
+        for (const call of [...calls]) call.resolveFinished()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      calls.length = 0
+      expect(surface.style.clipPath).toBe('')
+      expect(panel.style.gridTemplateRows).toBe('')
+
+      fireEvent.click(toggle)
+      expect(panel.style.gridTemplateRows).toBe('1fr')
+      const collapseClip = calls.find((call) => call.target === surface)
+      expect(collapseClip?.frames).toEqual([
+        { clipPath: 'inset(0px 0px 0px 0px round 16px)' },
+        { clipPath: 'inset(0px 0px 146px 0px round 16px)' },
+      ])
+      await act(async () => {
+        for (const call of [...calls]) call.resolveFinished()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(panel.style.gridTemplateRows).toBe('')
+      expect(surface.style.clipPath).toBe('')
+    } finally {
+      if (originalAnimate) {
+        Object.defineProperty(Element.prototype, 'animate', {
+          configurable: true,
+          writable: true,
+          value: originalAnimate,
+        })
+      } else {
+        delete (Element.prototype as { animate?: unknown }).animate
+      }
+    }
   })
 
   it('lists a same-endpoint fixed departure as a special timetable', () => {

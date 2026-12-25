@@ -43,7 +43,7 @@ describe('RouteStopCard', () => {
     const { container, getByLabelText } = render(<Harness />)
     expect(container.querySelector('[data-expand-root]')).toBeTruthy()
     const panel = container.querySelector('[id]') as HTMLElement
-    expect(panel.className).toContain('ui-expand-flip')
+    expect(panel.className).toContain('ui-expand-panel')
 
     fireEvent.click(getByLabelText('Test Stop'))
     expect(getByLabelText('Test Stop').getAttribute('aria-expanded')).toBe('true')

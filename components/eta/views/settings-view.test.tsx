@@ -104,6 +104,11 @@ describe('SettingsView', () => {
     // Appearance is expanded by default; collapsed sections stay out of the
     // accessibility tree along with their controls.
     expect(screen.getByRole('region', { name: 'Appearance' })).not.toBeNull()
+    const appearanceToggle = screen.getByRole('button', { name: 'Appearance' })
+    const appearancePanel = document.getElementById(
+      appearanceToggle.getAttribute('aria-controls') ?? ''
+    )
+    expect(appearancePanel?.className).toContain('ui-expand-panel')
     expect(screen.queryByRole('region', { name: 'Saved data' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Clear search history' })).toBeNull()
     // Expanding a section reveals its controls and collapses the previous one.
@@ -115,6 +120,131 @@ describe('SettingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Saved data' }))
     expect(screen.queryByRole('region', { name: 'Saved data' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Clear search history' })).toBeNull()
+  })
+
+  it('batches accordion followers and cancels in-flight animations on rapid toggle', async () => {
+    type Call = {
+      target: Element
+      frames: Keyframe[]
+      options: KeyframeAnimationOptions
+      cancel: ReturnType<typeof vi.fn>
+      resolveFinished: () => void
+    }
+    const calls: Call[] = []
+    const originalAnimate = Element.prototype.animate
+    const originalRect = Element.prototype.getBoundingClientRect
+
+    Object.defineProperty(Element.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (frames: Keyframe[], options?: KeyframeAnimationOptions) {
+        let resolveFinished!: () => void
+        const finished = new Promise<void>((resolve) => {
+          resolveFinished = resolve
+        })
+        const call: Call = {
+          target: this as Element,
+          frames,
+          options: options ?? {},
+          cancel: vi.fn(resolveFinished),
+          resolveFinished,
+        }
+        calls.push(call)
+        return {
+          cancel: call.cancel,
+          finished,
+          playState: 'running',
+        } as unknown as Animation
+      },
+    })
+    Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: function () {
+        if (this instanceof HTMLElement && this.matches('section.card-m3')) {
+          const button = this.querySelector<HTMLButtonElement>('button[aria-controls]')
+          const panel = button
+            ? document.getElementById(button.getAttribute('aria-controls') ?? '')
+            : null
+          const rows = panel
+            ? panel.style.gridTemplateRows ||
+              (panel.className.includes('grid-rows-[1fr]') ? '1fr' : '0fr')
+            : '0fr'
+          const height = 60 + (rows === '1fr' ? 200 : 0)
+          return {
+            x: 0,
+            y: 0,
+            left: 0,
+            top: 0,
+            width: 300,
+            height,
+            right: 300,
+            bottom: height,
+            toJSON: () => ({}),
+          } as DOMRect
+        }
+        return originalRect.call(this)
+      },
+    })
+
+    try {
+      renderSettings()
+      const card = (name: string) =>
+        screen.getByRole('button', { name }).closest('section') as HTMLElement
+      const appearance = card('Appearance')
+      const saved = card('Saved data')
+      const storage = card('Storage')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Saved data' }))
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(calls.some((call) => call.target === appearance && call.frames[0]?.clipPath)).toBe(
+        true
+      )
+      expect(calls.some((call) => call.target === saved && call.frames[0]?.clipPath)).toBe(true)
+      const storageFollower = calls.find(
+        (call) => call.target === storage && call.frames.every((frame) => 'transform' in frame)
+      )
+      expect(storageFollower?.frames).toEqual([
+        { transform: 'translateY(-200px)' },
+        { transform: 'translateY(-200px)' },
+      ])
+
+      const firstBatch = [...calls]
+      fireEvent.click(screen.getByRole('button', { name: 'Storage' }))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(firstBatch.every((call) => call.cancel.mock.calls.length > 0)).toBe(true)
+
+      await act(async () => {
+        for (const call of [...calls]) call.resolveFinished()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(
+        document.getElementById(
+          screen.getByRole('button', { name: 'Storage' }).getAttribute('aria-controls') ?? ''
+        )?.style.gridTemplateRows
+      ).toBe('')
+    } finally {
+      if (originalAnimate) {
+        Object.defineProperty(Element.prototype, 'animate', {
+          configurable: true,
+          writable: true,
+          value: originalAnimate,
+        })
+      } else {
+        delete (Element.prototype as { animate?: unknown }).animate
+      }
+      Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+        configurable: true,
+        writable: true,
+        value: originalRect,
+      })
+    }
   })
 
   it('falls back to the first category when a collapsed mobile view grows to desktop', () => {

@@ -55,20 +55,53 @@ describe('TickingKmbMinutes', () => {
   })
 
   it('fits panel values only while the panel is active', () => {
-    const eta = etaIso(0)
-    const stamp = new Date(NOW).toISOString()
-    const active = render(
-      <TickingKmbMinutes eta={eta} dataTimestamp={stamp} lang="tc" variant="panel" active />
-    )
-    expect(
-      active.container.querySelector('.ui-eta-tick')?.classList.contains('whitespace-nowrap')
-    ).toBe(true)
-    const inactive = render(
-      <TickingKmbMinutes eta={eta} dataTimestamp={stamp} lang="tc" variant="panel" active={false} />
-    )
-    expect(
-      inactive.container.querySelector('.ui-eta-tick')?.classList.contains('whitespace-nowrap')
-    ).toBe(false)
+    const savedClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    const savedScrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth')
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => 60,
+    })
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get: () => 80,
+    })
+    try {
+      const eta = etaIso(0)
+      const stamp = new Date(NOW).toISOString()
+      const { container, rerender } = render(
+        <TickingKmbMinutes eta={eta} dataTimestamp={stamp} lang="tc" variant="panel" active />
+      )
+      const node = container.querySelector('.ui-eta-tick') as HTMLElement
+      expect(node.classList.contains('whitespace-nowrap')).toBe(true)
+      expect(node.style.fontSize).toBe('12px')
+      rerender(
+        <TickingKmbMinutes
+          eta={eta}
+          dataTimestamp={stamp}
+          lang="tc"
+          variant="panel"
+          active={false}
+        />
+      )
+      expect(container.querySelector('.ui-eta-tick')).toBe(node)
+      expect(node.classList.contains('whitespace-nowrap')).toBe(false)
+      expect(node.style.fontSize).toBe('')
+      rerender(
+        <TickingKmbMinutes eta={eta} dataTimestamp={stamp} lang="tc" variant="panel" active />
+      )
+      expect(node.style.fontSize).toBe('12px')
+    } finally {
+      if (savedClientWidth) {
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', savedClientWidth)
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth')
+      }
+      if (savedScrollWidth) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollWidth', savedScrollWidth)
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth')
+      }
+    }
   })
 })
 

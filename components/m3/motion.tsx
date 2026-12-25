@@ -79,14 +79,155 @@ export const PaneEnter = React.forwardRef<HTMLDivElement, FadeInProps>(
 )
 PaneEnter.displayName = 'PaneEnter'
 
+type EtaFitTask = {
+  node: HTMLElement
+  fit: () => void
+}
+
+const etaFitTasks = new Set<EtaFitTask>()
+const etaFitTasksByContainer = new WeakMap<Element, Set<EtaFitTask>>()
+const etaFitFontSets = new WeakSet<FontFaceSet>()
+let sharedEtaFitObserver: ResizeObserver | null = null
+
+function refitAllEtaValues(): void {
+  for (const task of Array.from(etaFitTasks)) task.fit()
+}
+
+function bindEtaFitFonts(): void {
+  if (typeof document === 'undefined' || !document.fonts) return
+  const fonts = document.fonts
+  if (etaFitFontSets.has(fonts)) return
+  etaFitFontSets.add(fonts)
+  fonts.ready.then(refitAllEtaValues).catch(() => {})
+  fonts.addEventListener('loadingdone', refitAllEtaValues)
+}
+
+function getFitAvailableWidth(node: HTMLElement): number {
+  const parent = node.parentElement
+  if (!parent) return node.clientWidth
+  const parentStyle = getComputedStyle(parent)
+  const paddingX =
+    (Number.parseFloat(parentStyle.paddingLeft) || 0) +
+    (Number.parseFloat(parentStyle.paddingRight) || 0)
+  const parentRect = parent.getBoundingClientRect()
+  const parentWidth =
+    parentRect.width > 0
+      ? parentRect.width -
+        paddingX -
+        (Number.parseFloat(parentStyle.borderLeftWidth) || 0) -
+        (Number.parseFloat(parentStyle.borderRightWidth) || 0)
+      : parent.clientWidth - paddingX
+  if (parentStyle.display !== 'flex' && parentStyle.display !== 'inline-flex') {
+    return Math.max(0, parentWidth)
+  }
+  let siblingsWidth = 0
+  let visibleChildren = 0
+  for (const child of Array.from(parent.children)) {
+    if (!(child instanceof HTMLElement)) continue
+    const childStyle = getComputedStyle(child)
+    if (childStyle.display === 'none' || childStyle.position === 'absolute') continue
+    visibleChildren += 1
+    if (child === node) continue
+    siblingsWidth +=
+      child.offsetWidth +
+      (Number.parseFloat(childStyle.marginLeft) || 0) +
+      (Number.parseFloat(childStyle.marginRight) || 0)
+  }
+  const gap = Number.parseFloat(parentStyle.columnGap) || 0
+  const gaps = gap * Math.max(0, visibleChildren - 1)
+  return Math.max(0, parentWidth - siblingsWidth - gaps)
+}
+
+function registerEtaFit(node: HTMLElement, fit: () => void): () => void {
+  const task: EtaFitTask = { node, fit }
+  const container = node.parentElement ?? node
+  etaFitTasks.add(task)
+  let containerTasks = etaFitTasksByContainer.get(container)
+  if (!containerTasks) {
+    containerTasks = new Set()
+    etaFitTasksByContainer.set(container, containerTasks)
+  }
+  containerTasks.add(task)
+  if (typeof ResizeObserver !== 'undefined') {
+    if (!sharedEtaFitObserver) {
+      sharedEtaFitObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const tasks = etaFitTasksByContainer.get(entry.target)
+          if (!tasks) continue
+          for (const current of Array.from(tasks)) {
+            if (etaFitTasks.has(current)) current.fit()
+          }
+        }
+      })
+    }
+    sharedEtaFitObserver.observe(container)
+  }
+  bindEtaFitFonts()
+  return () => {
+    etaFitTasks.delete(task)
+    const tasks = etaFitTasksByContainer.get(container)
+    if (!tasks) return
+    tasks.delete(task)
+    if (tasks.size === 0) {
+      etaFitTasksByContainer.delete(container)
+      sharedEtaFitObserver?.unobserve(container)
+    }
+  }
+}
+
 /**
  * ETA text that replays its rise animation only when the displayed
  * value changes. Callers must pass `key={value}` alongside the value:
  * the key remount is what replays the animation, so identical
  * refreshes keep the same key and stay still.
+ *
+ * Set `fit` inside constrained boxes (the expanded departure tiles) so
+ * long values such as 即將到達 shrink to one line instead of wrapping.
  */
-export function EtaValue({ value, className }: { value: string; className?: string }) {
-  return <span className={cn('ui-eta-tick', className)}>{value}</span>
+export function EtaValue({
+  value,
+  className,
+  fit = false,
+}: {
+  value: string
+  className?: string
+  fit?: boolean
+}) {
+  const ref = React.useRef<HTMLSpanElement>(null)
+
+  React.useLayoutEffect(() => {
+    if (!fit) return
+    const node = ref.current
+    if (!node) return
+    const fitSize = () => {
+      node.style.fontSize = ''
+      const available = getFitAvailableWidth(node)
+      const natural = node.scrollWidth
+      if (available <= 0 || natural <= available) return
+      const base = Number.parseFloat(getComputedStyle(node).fontSize)
+      if (!Number.isFinite(base) || base <= 0) return
+      node.style.fontSize = `${base * (available / natural)}px`
+    }
+    fitSize()
+    const unregister = registerEtaFit(node, fitSize)
+    return () => {
+      unregister()
+      node.style.fontSize = ''
+    }
+  }, [fit, value, className])
+
+  return (
+    <span
+      ref={ref}
+      className={cn(
+        'ui-eta-tick',
+        fit && 'max-w-full min-w-0 overflow-hidden whitespace-nowrap',
+        className
+      )}
+    >
+      {value}
+    </span>
+  )
 }
 
 type MotionCardProps = React.HTMLAttributes<HTMLDivElement> & {
@@ -199,7 +340,13 @@ export function LivePulse({
   }, [animate, id])
 
   return (
-    <span className={cn('relative inline-flex h-2.5 w-2.5', animated && 'live-pulse', className)}>
+    <span
+      className={cn(
+        'relative inline-flex h-2.5 w-2.5 shrink-0',
+        animated && 'live-pulse',
+        className
+      )}
+    >
       {animated ? (
         <span className="bg-primary absolute inline-flex h-full w-full rounded-full opacity-75 motion-safe:animate-ping motion-reduce:hidden" />
       ) : null}

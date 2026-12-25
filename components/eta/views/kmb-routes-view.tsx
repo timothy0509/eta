@@ -362,6 +362,7 @@ function KmbRouteStopCard({
                       dataTimestamp={entry.data_timestamp}
                       lang={lang}
                       variant="panel"
+                      active={expanded}
                     />
                   </div>
                   {remark ? (
@@ -388,6 +389,7 @@ function KmbRouteStopCard({
                     lang={lang}
                     variant="plain"
                     className="text-on-surface font-tabular text-base font-semibold tracking-tight sm:text-lg"
+                    active={expanded}
                   />
                 </div>
                 {remark ? (

@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarDays, Clock, MapPin, Ticket } from 'lucide-react'
+import { ArrowLeftRight, CalendarDays, ChevronDown, Clock, MapPin, Ticket } from 'lucide-react'
 import * as React from 'react'
 
 import { RouteBadge } from '@/components/eta/route-badge'
@@ -17,11 +17,14 @@ import {
 import { bandLabelKey, bandLabelParts, buildTimetableBands } from '@/lib/eta/headway/bands'
 import type { TimetableBand } from '@/lib/eta/headway/bands'
 import {
-  getDayType,
-  activeHeadwayIndex,
-  resolveVariantKey,
-  scheduleForStop,
-} from '@/lib/eta/headway/lookup'
+  buildRouteDirectionTimetable,
+  parseTimetableKey,
+  sameTimetableEndpoints,
+  specialHasDataForDay,
+  type SpecialTimetableEntry,
+  type TimetableVariantInfo,
+} from '@/lib/eta/headway/route-timetable'
+import { getDayType, activeHeadwayIndex, scheduleForStop } from '@/lib/eta/headway/lookup'
 import type { LegacyDayType, SpecialDayDepartures, VariantSchedule } from '@/lib/eta/headway/types'
 import { useHeadwayIndex } from '@/lib/eta/headway/use-headway-schedule'
 import { useTranslations } from '@/lib/eta/i18n'
@@ -29,7 +32,14 @@ import { getOperatorColor } from '@/lib/eta/operator-colors'
 import { fareForIndices, resolveFareVariantForStop } from '@/lib/eta/fares/lookup'
 import { useFareIndex } from '@/lib/eta/fares/use-fare-index'
 import { formatFareHkd, minsToDisplay } from '@/lib/eta/format'
-import { simplifyHeadwayWindows, TIMETABLE_DETAIL_DEFAULT } from '@/lib/eta/timetable-detail'
+import { formatKmbRouteEndpointName } from '@/lib/eta/kmb-stop-name'
+import { pickLang } from '@/lib/eta/pick-lang'
+import { formatRouteVariantStopNote } from '@/lib/eta/route-variant-note'
+import {
+  interleaveServiceGaps,
+  simplifyHeadwayWindows,
+  TIMETABLE_DETAIL_DEFAULT,
+} from '@/lib/eta/timetable-detail'
 import { useAppStore } from '@/lib/store'
 import type { UiLanguage } from '@/lib/eta/types'
 import { useTickingNow } from '@/lib/eta/use-ticking-now'
@@ -51,6 +61,8 @@ export type RouteDetailsDialogProps = {
   stopCode: string | null
   fareLabel: string | null
   lang: UiLanguage
+  /** Route variant metadata for direction and special timetable labels. */
+  variants?: TimetableVariantInfo[]
 }
 
 /** "HHMM" span endpoint to HH:MM display. Falls back to the raw string. */
@@ -87,10 +99,11 @@ export function BandLabel({ band, lang }: { band: TimetableBand; lang: UiLanguag
 
 /**
  * Day timetable table: first/last summary plus one row per headway window.
- * The row covering the current time gets a highlighted background and a
- * "Now" chip when `isToday` is set and the windows come from today's own
- * day-type table (not the weekday fallback). Pure presentational piece so
- * the dialog shell stays thin and testable.
+ * Gaps between frequency windows render as divider lines, and embedded
+ * specials can be hidden when the caller places them in their own collapsible
+ * section. The row covering the current time gets a highlighted background
+ * and a "Now" chip when `isToday` is set and the windows come from today's own
+ * day-type table (not the weekday fallback).
  */
 export function TimetableTable({
   schedule,
@@ -100,6 +113,7 @@ export function TimetableTable({
   now,
   stopId = null,
   detail,
+  showSpecials = true,
 }: {
   schedule: VariantSchedule
   dayType: LegacyDayType
@@ -111,6 +125,8 @@ export function TimetableTable({
   stopId?: string | null
   /** Detail override for tests; defaults to the persisted setting. */
   detail?: number
+  /** Render embedded specials inline (legacy cards); false when shown separately. */
+  showSpecials?: boolean
 }) {
   const { t, tWithParams } = useTranslations(lang)
   const tick = useTickingNow(60_000)
@@ -118,8 +134,9 @@ export function TimetableTable({
   const resolved = scheduleForStop(schedule, stopId, dayType)
   const windows = resolved.windows ?? []
   const merged = simplifyHeadwayWindows(windows, detail ?? storedDetail ?? TIMETABLE_DETAIL_DEFAULT)
+  const displayRows = interleaveServiceGaps(merged)
   const departures = resolved.departures ?? []
-  const specials = resolved.specials
+  const specials = showSpecials ? resolved.specials : null
   const departureGroups = resolved.departureGroups
   const span = resolved.span
   // Only highlight when the day resolves its own frequency table. Days with
@@ -162,8 +179,25 @@ export function TimetableTable({
       {merged.length > 0 ? (
         <div className="space-y-1.5">
           <div className="text-on-surface-variant m3-label-md">{t('kmb.scheduleFrequency')}</div>
-          <ul className="divide-outline-variant/15 divide-y">
-            {merged.map((window, idx) => {
+          <ul className="space-y-0.5">
+            {displayRows.map((row) => {
+              if (row.kind === 'gap') {
+                return (
+                  <li
+                    key={`gap:${row.startMin}-${row.endMin}`}
+                    role="separator"
+                    aria-orientation="horizontal"
+                    className="-mx-1 py-2"
+                  >
+                    <span
+                      aria-hidden
+                      className="border-outline-variant/55 block w-full border-t border-dashed"
+                    />
+                  </li>
+                )
+              }
+              const window = row.window
+              const idx = row.index
               const active = idx === activeIdx
               const label =
                 window.minHeadway === window.maxHeadway
@@ -177,8 +211,10 @@ export function TimetableTable({
                   key={`${window.startMin}-${window.endMin}-${window.minHeadway}-${window.maxHeadway}:${idx}`}
                   aria-current={active ? 'time' : undefined}
                   className={cn(
-                    '-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 transition-colors',
-                    active ? 'bg-primary-container text-on-primary-container' : 'text-on-surface'
+                    'flex items-center justify-between gap-3 py-1.5',
+                    active
+                      ? 'bg-primary-container text-on-primary-container -mx-2 rounded-lg px-2 transition-colors'
+                      : 'text-on-surface'
                   )}
                 >
                   <span className="m3-body-md font-tabular shrink-0 font-medium tabular-nums">
@@ -357,42 +393,263 @@ export function SpecialDeparturesLine({
   )
 }
 
+function displayEndpoint(
+  name: { en: string; tc: string; sc: string } | undefined,
+  co: string | undefined,
+  lang: UiLanguage
+): string {
+  if (!name) return ''
+  const raw = pickLang(name, lang).trim()
+  return raw ? formatKmbRouteEndpointName(raw, { co: co ?? 'kmb', lang }) : ''
+}
+
+function specialTimetableTitle(
+  entry: SpecialTimetableEntry,
+  mainInfo: TimetableVariantInfo | null,
+  fallbackCo: string,
+  lang: UiLanguage,
+  t: (key: string) => string,
+  tWithParams: (key: string, params: Record<string, string | number>) => string
+): { title: string; subtitle: string | null } {
+  if (entry.kind === 'variant') {
+    const info = entry.info
+    if (info) {
+      const co = info.co ?? fallbackCo
+      const origin = displayEndpoint(info.origin, co, lang)
+      const destination = displayEndpoint(info.destination, co, lang)
+      const note = formatRouteVariantStopNote(info.stopNote, lang, tWithParams)
+      const routeLine = origin && destination ? `${origin} → ${destination}` : null
+      if (note && mainInfo && sameTimetableEndpoints(mainInfo, info) && routeLine) {
+        return { title: routeLine, subtitle: note }
+      }
+      if (routeLine) return { title: routeLine, subtitle: null }
+      if (origin) {
+        return {
+          title: tWithParams('kmb.scheduleExtraDeparturesFrom', { origin }),
+          subtitle: null,
+        }
+      }
+    }
+    return {
+      title: tWithParams('kmb.scheduleSpecialService', { serviceType: entry.serviceType }),
+      subtitle: null,
+    }
+  }
+  const co = mainInfo?.co ?? fallbackCo
+  const origin = displayEndpoint({ en: entry.origin, tc: entry.origin, sc: entry.origin }, co, lang)
+  const destination = displayEndpoint(mainInfo?.destination, co, lang)
+  if (origin && destination) {
+    return {
+      title: tWithParams('kmb.scheduleExtraDeparturesFromTo', { origin, destination }),
+      subtitle: null,
+    }
+  }
+  if (origin) {
+    return {
+      title: tWithParams('kmb.scheduleExtraDeparturesFrom', { origin }),
+      subtitle: null,
+    }
+  }
+  return { title: t('kmb.scheduleSpecial'), subtitle: null }
+}
+
+const SpecialTimetableCard = React.memo(function SpecialTimetableCard({
+  entry,
+  mainInfo,
+  fallbackCo,
+  dayType,
+  lang,
+  isToday,
+  stopId,
+}: {
+  entry: SpecialTimetableEntry
+  mainInfo: TimetableVariantInfo | null
+  fallbackCo: string
+  dayType: LegacyDayType
+  lang: UiLanguage
+  isToday: boolean
+  stopId: string | null
+}) {
+  const { t, tWithParams } = useTranslations(lang)
+  const heading = specialTimetableTitle(entry, mainInfo, fallbackCo, lang, t, tWithParams)
+  return (
+    <section className="py-3">
+      <div className="mb-2.5 flex items-center gap-2">
+        <span aria-hidden className="bg-primary h-1.5 w-1.5 shrink-0 rounded-full" />
+        <div className="min-w-0">
+          <h3 className="text-on-surface m3-label-lg font-semibold break-words">{heading.title}</h3>
+          {heading.subtitle ? (
+            <p className="text-on-surface-variant m3-label-md mt-0.5">{heading.subtitle}</p>
+          ) : null}
+        </div>
+      </div>
+      <TimetableTable
+        schedule={entry.schedule}
+        dayType={dayType}
+        lang={lang}
+        isToday={isToday}
+        stopId={entry.kind === 'variant' ? stopId : null}
+        showSpecials={false}
+      />
+    </section>
+  )
+})
+
+/**
+ * Collapsible special timetables. Keeping the open state here means toggling
+ * the section only re-renders this subtree; the main timetable and memoized
+ * cards stay untouched, so expanding or collapsing responds immediately.
+ */
+function SpecialTimetablesSection({
+  entries,
+  mainInfo,
+  fallbackCo,
+  dayType,
+  lang,
+  isToday,
+  stopId,
+}: {
+  entries: SpecialTimetableEntry[]
+  mainInfo: TimetableVariantInfo | null
+  fallbackCo: string
+  dayType: LegacyDayType
+  lang: UiLanguage
+  isToday: boolean
+  stopId: string | null
+}) {
+  const { t } = useTranslations(lang)
+  const [open, setOpen] = React.useState(false)
+  const toggleId = React.useId()
+  const panelId = React.useId()
+
+  return (
+    <div className="bg-surface-container border-outline-variant/20 overflow-hidden rounded-2xl border">
+      <button
+        id={toggleId}
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={(e) => {
+          e.stopPropagation()
+          setOpen((value) => !value)
+        }}
+        className="group text-on-surface hover:bg-surface-container-high/65 ui-press focus-visible:ring-primary/40 flex min-h-[54px] w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset sm:px-4"
+      >
+        <span className="m3-label-lg min-w-0 flex-1 font-semibold">
+          {t('kmb.scheduleSpecialTimetables')}
+        </span>
+        <span className="bg-surface-container-high text-on-surface-variant border-outline-variant/25 m3-label-sm inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-1.5 font-semibold tabular-nums">
+          {entries.length}
+        </span>
+        <span className="bg-surface-container-high text-on-surface-variant flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm">
+          <ChevronDown className={cn('ui-chevron h-4 w-4', open && 'rotate-180')} aria-hidden />
+        </span>
+      </button>
+      <div
+        id={panelId}
+        role="region"
+        aria-labelledby={toggleId}
+        aria-hidden={!open}
+        inert={!open}
+        className={cn(
+          'ui-expand-panel grid motion-reduce:transition-none',
+          open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div
+            className={cn(
+              'ui-expand-inner px-3.5 pb-1 sm:px-4',
+              open ? 'translate-y-0' : '-translate-y-1.5'
+            )}
+          >
+            <div className="divide-outline-variant/15 divide-y border-t border-[var(--outline-variant)]/15">
+              {entries.map((entry) => (
+                <SpecialTimetableCard
+                  key={entry.key}
+                  entry={entry}
+                  mainInfo={mainInfo}
+                  fallbackCo={fallbackCo}
+                  dayType={dayType}
+                  lang={lang}
+                  isToday={isToday}
+                  stopId={stopId}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function FullTimetable({
   baseKey,
   lang,
   stopId = null,
+  variants,
+  currentKey,
 }: {
   baseKey: string
   lang: UiLanguage
   /** App stop id for per-stop resolution; omit for the variant-level table. */
   stopId?: string | null
+  /** Route metadata for direction labels and special-timetable headings. */
+  variants?: TimetableVariantInfo[]
+  /** Currently selected variant key, used to prefer its route metadata. */
+  currentKey?: string
 }) {
   const index = useHeadwayIndex()
   const { t, tWithParams } = useTranslations(lang)
+  const parsedKey = React.useMemo(() => parseTimetableKey(baseKey), [baseKey])
+  const initialBound = parsedKey?.bound ?? ''
+  const [bound, setBound] = React.useState(initialBound)
   const [tab, setTab] = React.useState<TimetableBand['id'] | null>(null)
 
-  const schedule = React.useMemo(() => {
-    if (!index) return null
-    const resolved = resolveVariantKey(index.variants, baseKey)
-    if (!resolved) return null
-    return index.variants[resolved] ?? null
-  }, [index, baseKey])
+  const directions = React.useMemo(() => {
+    if (!index || !parsedKey) return null
+    const current = buildRouteDirectionTimetable(index, baseKey, parsedKey.bound, {
+      variants,
+      currentKey,
+      stopId,
+    })
+    if (!current) return null
+    const otherBound = parsedKey.bound === 'O' ? 'I' : parsedKey.bound === 'I' ? 'O' : null
+    const other = otherBound
+      ? buildRouteDirectionTimetable(index, baseKey, otherBound, {
+          variants,
+          currentKey,
+          stopId,
+        })
+      : null
+    return { current, other, otherBound }
+  }, [index, parsedKey, baseKey, variants, currentKey, stopId])
 
-  const bands = React.useMemo(
-    () => (schedule ? buildTimetableBands(schedule, stopId) : []),
-    [schedule, stopId]
-  )
+  const activeDirection = React.useMemo(() => {
+    if (!directions) return null
+    if (bound === directions.current.bound) return directions.current
+    if (directions.other && bound === directions.other.bound) return directions.other
+    return directions.current
+  }, [directions, bound])
 
-  if (!index || !schedule) {
-    if (index && !schedule) {
-      return <div className="text-on-surface-variant m3-body-md">{t('kmb.scheduleNoData')}</div>
-    }
+  const bands = React.useMemo(() => {
+    if (!activeDirection?.main) return []
+    return buildTimetableBands(
+      activeDirection.main,
+      stopId,
+      activeDirection.specials.map((entry) => entry.schedule)
+    )
+  }, [activeDirection, stopId])
+
+  if (!index || !directions || !activeDirection) {
     return <div className="bg-surface-container-high ui-shimmer h-24 rounded-xl" aria-hidden />
   }
 
-  if (bands.length === 0) {
+  if (!activeDirection.available || !activeDirection.main || bands.length === 0) {
     return <div className="text-on-surface-variant m3-body-md">{t('kmb.scheduleNoData')}</div>
   }
+
   // The dialog is rendered on demand; resolving today's band from the current date is intentional.
   // oxlint-disable-next-line react/purity
   const today = getDayType(new Date(), index.holidays)
@@ -400,9 +657,72 @@ export function FullTimetable({
     bands.find((band) => band.id === tab) ??
     bands.find((band) => band.days.includes(today)) ??
     bands[0]!
+  // When today falls inside the selected band, show today's own day type so
+  // specials that run only on a subset of the band's days are accurate.
+  const displayDay = active.days.includes(today) ? today : active.representative
+  const isToday = active.days.includes(today)
+  const visibleSpecials = activeDirection.specials.filter((entry) =>
+    specialHasDataForDay(entry, displayDay, stopId)
+  )
+
+  const hasOppositeDirection = Boolean(directions.otherBound && directions.other)
+  const alternateDirection =
+    activeDirection.bound === directions.current.bound ? directions.other : directions.current
+  const alternateBound = alternateDirection?.bound ?? null
+  const canSwitch = Boolean(
+    alternateDirection?.available &&
+    alternateDirection.main &&
+    alternateBound &&
+    alternateBound !== activeDirection.bound
+  )
+  const directionName = (value: string) =>
+    value === 'I' ? t('common.inbound') : value === 'O' ? t('common.outbound') : value
+  const currentDirectionLabel = directionName(activeDirection.bound)
+  const alternateDirectionLabel = alternateBound ? directionName(alternateBound) : ''
+  const activeDestination = displayEndpoint(
+    activeDirection.mainInfo?.destination,
+    activeDirection.mainInfo?.co ?? activeDirection.co,
+    lang
+  )
+  const directionActionLabel = canSwitch
+    ? tWithParams('kmb.scheduleSwitchDirection', { direction: alternateDirectionLabel })
+    : t('kmb.scheduleDirectionUnavailable')
 
   return (
     <div className="min-w-0 space-y-3">
+      {hasOppositeDirection ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-on-surface-variant m3-label-md shrink-0">
+            {t('kmb.scheduleDirection')}
+          </span>
+          <button
+            type="button"
+            disabled={!canSwitch}
+            aria-label={directionActionLabel}
+            title={directionActionLabel}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (!canSwitch || !alternateBound) return
+              setBound(alternateBound)
+              setTab(null)
+            }}
+            className={cn(
+              'ui-press inline-flex min-h-[40px] max-w-full min-w-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-left transition-[background-color,opacity] duration-200 focus-visible:ring-2 focus-visible:outline-none',
+              canSwitch
+                ? 'bg-primary-container text-on-primary-container focus-visible:ring-primary/40 shadow-sm hover:opacity-95'
+                : 'bg-surface-container-high text-on-surface border-outline-variant/20 cursor-default border'
+            )}
+          >
+            <ArrowLeftRight className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="m3-label-lg shrink-0 font-semibold">{currentDirectionLabel}</span>
+            {activeDestination ? (
+              <span className="m3-label-md min-w-0 truncate font-normal">
+                · {activeDestination}
+              </span>
+            ) : null}
+          </button>
+        </div>
+      ) : null}
       <div
         className="bg-surface-container-high flex max-w-full gap-1 overflow-x-auto rounded-full p-1"
         role="group"
@@ -436,12 +756,25 @@ export function FullTimetable({
         ))}
       </div>
       <TimetableTable
-        schedule={schedule}
-        dayType={active.representative}
+        schedule={activeDirection.main}
+        dayType={displayDay}
         lang={lang}
-        isToday={active.days.includes(today)}
+        isToday={isToday}
         stopId={stopId}
+        showSpecials={false}
       />
+      {visibleSpecials.length > 0 ? (
+        <SpecialTimetablesSection
+          key={activeDirection.bound}
+          entries={visibleSpecials}
+          mainInfo={activeDirection.mainInfo}
+          fallbackCo={activeDirection.co}
+          dayType={displayDay}
+          lang={lang}
+          isToday={isToday}
+          stopId={stopId}
+        />
+      ) : null}
       <div className="text-on-surface-variant m3-label-sm">
         {tWithParams('kmb.scheduleDataDate', { date: index.updated })}
       </div>
@@ -513,6 +846,7 @@ export function RouteDetailsDialog({
   stopCode,
   fareLabel,
   lang,
+  variants,
 }: RouteDetailsDialogProps) {
   const { t } = useTranslations(lang)
   const operatorColor = getOperatorColor(co)
@@ -582,7 +916,13 @@ export function RouteDetailsDialog({
               <CalendarDays className="h-3.5 w-3.5" aria-hidden />
               {t('kmb.scheduleFullTitle')}
             </div>
-            <FullTimetable baseKey={baseKey} lang={lang} stopId={stopId} />
+            <FullTimetable
+              baseKey={baseKey}
+              lang={lang}
+              stopId={stopId}
+              variants={variants}
+              currentKey={baseKey}
+            />
           </section>
         </div>
       </DialogContent>

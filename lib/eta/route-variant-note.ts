@@ -40,6 +40,39 @@ export type RouteVariantStopNote = {
 /** Max changed stops named in a note; the rest are folded into a count. */
 export const MAX_NAMED_STOPS = 2
 
+const LIST_LOCALES: Record<UiLanguage, string> = {
+  en: 'en',
+  tc: 'zh-HK',
+  sc: 'zh-CN',
+}
+
+function localizeStopList(items: string[], lang: UiLanguage): string {
+  if (items.length <= 1) return items[0] ?? ''
+  return new Intl.ListFormat(LIST_LOCALES[lang], { style: 'long', type: 'conjunction' }).format(
+    items
+  )
+}
+
+/** Localized one-line description of a special variant's stop difference. */
+export function formatRouteVariantStopNote(
+  note: RouteVariantStopNote | undefined,
+  lang: UiLanguage,
+  tWithParams: (key: string, params: Record<string, string | number>) => string
+): string | null {
+  if (!note || note.stops.length === 0) return null
+  if (note.kind === 'origin') {
+    return tWithParams('kmb.departsFrom', { stop: note.stops[0] ?? '' })
+  }
+  const shown = note.stops.slice(0, MAX_NAMED_STOPS)
+  const stops = localizeStopList(shown, lang)
+  const rest = Math.max(0, note.total - shown.length)
+  const baseKey = note.kind === 'skips' ? 'kmb.skippedStops' : 'kmb.viaStops'
+  if (rest > 0) {
+    return tWithParams(`${baseKey}More`, { stops, count: rest, total: note.total })
+  }
+  return tWithParams(baseKey, { stops })
+}
+
 function stopNameKey(text: string): string {
   return String(text ?? '')
     .trim()

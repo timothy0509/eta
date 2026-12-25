@@ -4,6 +4,7 @@ import { CalendarDays, ChevronRight } from 'lucide-react'
 import * as React from 'react'
 
 import { BandLabel, FullTimetable } from '@/components/eta/route-details-dialog'
+import type { TimetableVariantInfo } from '@/lib/eta/headway/route-timetable'
 import {
   Dialog,
   DialogContent,
@@ -33,6 +34,8 @@ export function RouteScheduleSection({
   className,
   bar = false,
   labelClassName,
+  variants,
+  currentKey,
 }: {
   variantKey: string
   lang: UiLanguage
@@ -44,6 +47,10 @@ export function RouteScheduleSection({
   bar?: boolean
   /** Extra classes for the trigger label, e.g. hiding it for icon-only. */
   labelClassName?: string
+  /** Route variants for labeling directions and special timetables. */
+  variants?: TimetableVariantInfo[]
+  /** Currently selected variant key in the route controls. */
+  currentKey?: string | null
 }) {
   const index = useHeadwayIndex()
   const { t } = useTranslations(lang)
@@ -135,10 +142,15 @@ export function RouteScheduleSection({
               {t('kmb.scheduleFullTitle')}
             </DialogTitle>
             <DialogDescription className="text-on-surface-variant m3-body-md">
-              {t('kmb.scheduleTitle')} · <BandLabel band={band} lang={lang} />
+              {t('kmb.scheduleTitle')}
             </DialogDescription>
           </DialogHeader>
-          <FullTimetable baseKey={variantKey} lang={lang} />
+          <FullTimetable
+            baseKey={variantKey}
+            lang={lang}
+            variants={variants}
+            currentKey={currentKey ?? undefined}
+          />
         </div>
       </DialogContent>
     </Dialog>

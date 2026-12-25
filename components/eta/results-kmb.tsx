@@ -24,6 +24,7 @@ import {
   DepartureChips,
   CARD_CHIP_LIMIT,
 } from '@/components/eta/route-details-dialog'
+import type { TimetableVariantInfo } from '@/lib/eta/headway/route-timetable'
 import { EmptyState } from '@/components/eta/empty-state'
 import { StaggerList, staggerClassForIndex } from '@/components/eta/stagger-list'
 import { TickingKmbMinutes } from '@/components/eta/ticking-eta'
@@ -336,6 +337,31 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
 
   const fareLabel = fare ? formatFareHkd(fare.hkd) : null
   const codeLabel = [stopChips.platform, stopChips.stopCode].filter(Boolean).join(' · ') || null
+  const timetableVariants = React.useMemo<TimetableVariantInfo[]>(() => {
+    const [keyCo = 'kmb', keyRoute = '', keyBound = ''] = baseKey.split('|')
+    if (!keyRoute || !keyBound) return []
+    const normalizedCo = normalizeOperator(keyCo)
+    const seen = new Set<string>()
+    const out: TimetableVariantInfo[] = []
+    for (const info of Object.values(routeInfos)) {
+      if (!info) continue
+      if (normalizeOperator(String(info.co ?? 'kmb')) !== normalizedCo) continue
+      if (String(info.route ?? '').toUpperCase() !== keyRoute.toUpperCase()) continue
+      if (String(info.bound ?? '') !== keyBound) continue
+      const serviceType = String(info.serviceType ?? '')
+      const id = `${info.bound}|${serviceType}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      out.push({
+        co: normalizedCo,
+        bound: String(info.bound ?? keyBound),
+        serviceType,
+        origin: info.origin,
+        destination: info.destination,
+      })
+    }
+    return out
+  }, [routeInfos, baseKey])
 
   const DetailsTextButton = (
     <RouteDetailsDialog
@@ -361,6 +387,7 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
       stopCode={stopChips.stopCode}
       fareLabel={fareLabel}
       lang={lang}
+      variants={timetableVariants}
     />
   )
 

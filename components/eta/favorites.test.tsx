@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FavoritesAndRecents } from '@/components/eta/favorites'
+import { KeepAlivePanel } from '@/components/eta/keep-alive-panel'
 import { getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
 import type { EtaDbIndexes, StopRouteEntry } from '@/lib/eta/eta-db-index'
 import { usePaneStore } from '@/lib/eta/pane-store'
@@ -280,6 +281,52 @@ describe('FavoritesAndRecents saved stop display', () => {
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(mockGetEtaDbIndexes).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('1A')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('pauses KMB index retries while the Saved tab is hidden', async () => {
+    vi.useFakeTimers()
+    try {
+      mockGetEtaDbIndexes.mockReset()
+      mockGetEtaDbIndexes.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+        kmbStops: [KAI_YIP_STOP],
+        stopRoutesIndex: new Map([['S1', [stopRouteEntry('1A')]]]),
+      } as unknown as EtaDbIndexes)
+      seedFavorites([
+        {
+          id: 'kmb:S1:__all__:1',
+          mode: 'kmb',
+          title: 'Kai Yip Estate',
+          stopId: 'S1',
+        },
+      ])
+      const view = (active: boolean) => (
+        <KeepAlivePanel panelKey="saved" active={active}>
+          <FavoritesAndRecents lang="en" onSelect={vi.fn()} />
+        </KeepAlivePanel>
+      )
+      const { rerender } = render(view(true))
+
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(mockGetEtaDbIndexes).toHaveBeenCalledTimes(1)
+
+      rerender(view(false))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(mockGetEtaDbIndexes).toHaveBeenCalledTimes(1)
+
+      rerender(view(true))
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
       })
       expect(mockGetEtaDbIndexes).toHaveBeenCalledTimes(2)
       expect(screen.getByText('1A')).toBeTruthy()

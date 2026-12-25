@@ -1186,6 +1186,7 @@ function useKmbRouteGeometry(
 export function KmbRoutesView({
   lang,
   initialSelection,
+  selectionRevision = 0,
   onSelectStopGroup,
   autoRefreshSeconds,
 }: {
@@ -1199,6 +1200,8 @@ export function KmbRoutesView({
     operators?: string[]
     routeGroupKey?: string
   }
+  /** Bumped on an explicit list selection so re-clicking the same item re-applies it. */
+  selectionRevision?: number
   onSelectStopGroup?: (payload: { stopIds: string[]; title: string; route: string }) => void
   /** Honours the global refresh setting, including off (0). */
   autoRefreshSeconds?: number
@@ -1250,9 +1253,9 @@ export function KmbRoutesView({
   const initialKey = React.useMemo(
     () =>
       initialSelection
-        ? `${resolveAppCompany(initialSelection.co, initialSelection.route)}|${initialSelection.route}|${regionOrdinal(initialSelection.region ?? '')}|${initialSelection.bound ?? ''}|${initialSelection.serviceType ?? ''}`
-        : '',
-    [initialSelection]
+        ? `${resolveAppCompany(initialSelection.co, initialSelection.route)}|${initialSelection.route}|${regionOrdinal(initialSelection.region ?? '')}|${initialSelection.bound ?? ''}|${initialSelection.serviceType ?? ''}|@${selectionRevision}`
+        : `@${selectionRevision}`,
+    [initialSelection, selectionRevision]
   )
 
   const autoRouteKey = React.useMemo(() => {

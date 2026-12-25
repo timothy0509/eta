@@ -26,6 +26,7 @@ import * as React from 'react'
 import { useShallow } from 'zustand/shallow'
 
 import { GroupResultsKmb } from '@/components/eta/group-results-kmb'
+import { useNavTabActive } from '@/components/eta/keep-alive-panel'
 import { RouteBadge } from '@/components/eta/route-badge'
 import { StaggerList, staggerClassForIndex } from '@/components/eta/stagger-list'
 
@@ -672,6 +673,7 @@ function GroupsEditor({
 }
 
 export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
+  const tabActive = useNavTabActive()
   const kmbStops = usePaneStore((s) => s.kmbStops)
   const { favorites, favoritesGroups, recents } = useAppStore(
     useShallow((s) => ({
@@ -705,7 +707,7 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
   )
 
   React.useEffect(() => {
-    if (!hasKmbStopFavorite || kmbIndexData) return
+    if (!tabActive || !hasKmbStopFavorite || kmbIndexData) return
     let cancelled = false
     let retryId: ReturnType<typeof setTimeout> | undefined
     getEtaDbIndexes()
@@ -724,7 +726,7 @@ export function FavoritesAndRecents({ lang, onSelect, onOpenInStops }: Props) {
       cancelled = true
       if (retryId !== undefined) clearTimeout(retryId)
     }
-  }, [hasKmbStopFavorite, kmbIndexData, kmbIndexAttempt])
+  }, [tabActive, hasKmbStopFavorite, kmbIndexData, kmbIndexAttempt])
 
   const dateFormatter = React.useMemo(
     () =>

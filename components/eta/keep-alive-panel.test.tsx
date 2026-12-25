@@ -90,8 +90,8 @@ describe('useNavTabScrollMemory', () => {
       configurable: true,
       get: () => scrollY,
     })
-    const scrollTo = vi.fn((_x: number, y: number) => {
-      scrollY = y
+    const scrollTo = vi.fn((options?: ScrollToOptions) => {
+      if (options?.top !== undefined) scrollY = options.top
     })
     Object.defineProperty(window, 'scrollTo', {
       configurable: true,
@@ -104,14 +104,14 @@ describe('useNavTabScrollMemory', () => {
     scrollY = 120
     fireEvent.scroll(window)
     fireEvent.click(screen.getByRole('button', { name: 'go-b' }))
-    expect(scrollTo).toHaveBeenLastCalledWith(0, 0)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: 'instant' })
 
     scrollY = 40
     fireEvent.scroll(window)
     fireEvent.click(screen.getByRole('button', { name: 'go-a' }))
-    expect(scrollTo).toHaveBeenLastCalledWith(0, 120)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 120, left: 0, behavior: 'instant' })
 
     fireEvent.click(screen.getByRole('button', { name: 'go-b' }))
-    expect(scrollTo).toHaveBeenLastCalledWith(0, 40)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 40, left: 0, behavior: 'instant' })
   })
 })

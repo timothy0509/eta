@@ -227,7 +227,7 @@ export function RouteFilter({ lang, value, onChange, options }: Props) {
                   title={tooltip}
                   onClick={() => handleRouteClick(route, variants)}
                   className={cn(
-                    'ui-press inline-flex rounded-xl p-0.5 transition-all',
+                    'ui-press inline-flex rounded-xl p-0.5 transition-[background-color,box-shadow]',
                     active && 'bg-primary-container shadow-sm',
                     focused && !active && 'bg-surface-container-high ring-primary/30 ring-2',
                     !active && !focused && 'hover:bg-surface-container-high'

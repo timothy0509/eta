@@ -104,6 +104,11 @@ describe('SettingsView', () => {
     // Appearance is expanded by default; collapsed sections stay out of the
     // accessibility tree along with their controls.
     expect(screen.getByRole('region', { name: 'Appearance' })).not.toBeNull()
+    const appearanceToggle = screen.getByRole('button', { name: 'Appearance' })
+    const appearancePanel = document.getElementById(
+      appearanceToggle.getAttribute('aria-controls') ?? ''
+    )
+    expect(appearancePanel?.className).toContain('ui-expand-flip')
     expect(screen.queryByRole('region', { name: 'Saved data' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Clear search history' })).toBeNull()
     // Expanding a section reveals its controls and collapses the previous one.

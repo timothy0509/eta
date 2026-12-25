@@ -1,5 +1,15 @@
 import * as React from 'react'
 
+import {
+  EXPAND_FLIP_DURATION_MS as FLIP_DURATION_MS,
+  EXPAND_FLIP_EASING as FLIP_EASING,
+  cancelActiveFrameSession,
+  collectFollowingElements,
+  prefersReducedMotion,
+  registerRowTransition,
+  type FlipCleanup,
+  type RailChange,
+} from '@/components/eta/expand-flip'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -18,266 +28,11 @@ type Props = {
   children: React.ReactNode
   panel: React.ReactNode
   toggleLabel: string
-  /** Use the transform-based FLIP transition (header layout must stay fixed). */
-  animateFlip?: boolean
-}
-
-const FLIP_DURATION_MS = 260
-const FLIP_EASING = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
-
-type FlipCleanup = () => void
-
-type RailTotals = {
-  expandTop: number
-  collapseTop: number
-  expandHeight: number
-  collapseHeight: number
-}
-
-type RailChange = {
-  element: HTMLElement
-  topDelta: number
-  heightDelta: number
-}
-
-type FollowerTotals = {
-  start: number
-  end: number
-}
-
-type FrameBatch = {
-  frame: HTMLElement
-  expandTotal: number
-  collapseTotal: number
-  cleanups: FlipCleanup[]
-  rails: Map<HTMLElement, RailTotals>
-  followers: Map<HTMLElement, FollowerTotals>
-  waits: Promise<unknown>[]
-}
-
-type ActiveFrameSession = {
-  frame: HTMLElement
-  frameBg: HTMLElement | null
-  animations: Animation[]
-  waits: Promise<unknown>[]
-  cleanups: FlipCleanup[]
-}
-
-type FrameState = {
-  active: ActiveFrameSession | null
-  pending: FrameBatch | null
-}
-
-const frameStates = new WeakMap<HTMLElement, FrameState>()
-
-function getFrameState(frame: HTMLElement): FrameState {
-  let state = frameStates.get(frame)
-  if (!state) {
-    state = { active: null, pending: null }
-    frameStates.set(frame, state)
-  }
-  return state
-}
-
-function cleanupFrameSession(state: FrameState, session: ActiveFrameSession): void {
-  if (state.active !== session) return
-  state.active = null
-  for (const animation of session.animations) {
-    try {
-      animation.cancel()
-    } catch {
-      // Best effort.
-    }
-  }
-  if (session.frameBg) {
-    session.frameBg.style.transform = ''
-    session.frameBg.style.transformOrigin = ''
-    session.frameBg.style.willChange = ''
-  }
-  for (const cleanup of session.cleanups) cleanup()
-}
-
-function cancelActiveFrameSession(frame: HTMLElement): void {
-  const state = frameStates.get(frame)
-  if (state?.active) cleanupFrameSession(state, state.active)
-}
-
-function finalizeFrameBatch(frame: HTMLElement): void {
-  const state = frameStates.get(frame)
-  if (!state) return
-  const batch = state.pending
-  if (!batch || batch.frame !== frame) return
-  state.pending = null
-  const { expandTotal, collapseTotal, cleanups, rails, followers, waits } = batch
-  if (cleanups.length === 0) return
-  if (!frame.isConnected) {
-    for (const cleanup of cleanups) cleanup()
-    return
-  }
-
-  const frameBg = frame.querySelector<HTMLElement>('[data-expand-frame-bg]')
-  const session: ActiveFrameSession = { frame, frameBg, animations: [], waits, cleanups }
-  state.active = session
-  try {
-    if (frameBg && (expandTotal > 0.5 || collapseTotal > 0.5)) {
-      const height = frameBg.getBoundingClientRect().height
-      if (height > 0) {
-        const startScale = Math.max(0, (height - expandTotal) / height)
-        const endScale = Math.max(0, (height - collapseTotal) / height)
-        frameBg.style.transformOrigin = 'top'
-        frameBg.style.willChange = 'transform'
-        session.animations.push(
-          frameBg.animate(
-            [{ transform: `scaleY(${startScale})` }, { transform: `scaleY(${endScale})` }],
-            { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'both' }
-          )
-        )
-      }
-    }
-
-    for (const [follower, totals] of followers) {
-      if (!follower.isConnected) continue
-      if (Math.abs(totals.start) <= 0.5 && Math.abs(totals.end) <= 0.5) continue
-      session.animations.push(
-        follower.animate(
-          [
-            { transform: `translateY(${totals.start}px)` },
-            { transform: `translateY(${totals.end}px)` },
-          ],
-          { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'both' }
-        )
-      )
-    }
-
-    for (const [rail, totals] of rails) {
-      if (!rail.isConnected) continue
-      const topStart = -totals.expandTop
-      const topEnd = totals.collapseTop
-      const cutStart = Math.max(0, totals.expandHeight)
-      const cutEnd = Math.max(0, -totals.collapseHeight)
-      if (
-        Math.abs(topStart) <= 0.5 &&
-        Math.abs(topEnd) <= 0.5 &&
-        cutStart <= 0.5 &&
-        cutEnd <= 0.5
-      ) {
-        continue
-      }
-      const radius = getComputedStyle(rail).borderRadius || '16px'
-      const startClip = `inset(0px 0px ${cutStart}px 0px round ${radius})`
-      const endClip = `inset(0px 0px ${cutEnd}px 0px round ${radius})`
-      session.animations.push(
-        rail.animate(
-          [
-            { transform: `translateY(${topStart}px)`, clipPath: startClip },
-            { transform: `translateY(${topEnd}px)`, clipPath: endClip },
-          ],
-          { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'both' }
-        )
-      )
-    }
-  } catch {
-    cleanupFrameSession(state, session)
-    return
-  }
-  const pending: Promise<unknown>[] = [
-    ...session.animations.map((animation) => animation.finished.catch(() => {})),
-    ...session.waits.map((wait) => wait.catch(() => {})),
-  ]
-  if (pending.length === 0) {
-    cleanupFrameSession(state, session)
-    return
-  }
-  Promise.all(pending)
-    .then(() => {
-      cleanupFrameSession(state, session)
-    })
-    .catch(() => {})
-}
-
-function registerRowTransition(
-  frame: HTMLElement | null,
-  frameExpand: number,
-  frameCollapse: number,
-  cleanup: FlipCleanup,
-  railChanges: RailChange[],
-  followers: HTMLElement[],
-  delta: number,
-  rowWaits: Promise<unknown>[],
-  isExpanding: boolean
-): boolean {
-  if (!frame || !frame.isConnected) return false
-  const state = getFrameState(frame)
-  if (!state.pending) {
-    const batch: FrameBatch = {
-      frame,
-      expandTotal: 0,
-      collapseTotal: 0,
-      cleanups: [],
-      rails: new Map(),
-      followers: new Map(),
-      waits: [],
-    }
-    state.pending = batch
-    queueMicrotask(() => {
-      finalizeFrameBatch(frame)
-    })
-  }
-  const batch = state.pending
-  if (!batch) return false
-  batch.expandTotal += frameExpand
-  batch.collapseTotal += frameCollapse
-  batch.cleanups.push(cleanup)
-  batch.waits.push(...rowWaits)
-  for (const follower of followers) {
-    let totals = batch.followers.get(follower)
-    if (!totals) {
-      totals = { start: 0, end: 0 }
-      batch.followers.set(follower, totals)
-    }
-    if (isExpanding) {
-      totals.start -= delta
-    } else {
-      totals.end -= delta
-    }
-  }
-  for (const change of railChanges) {
-    let totals = batch.rails.get(change.element)
-    if (!totals) {
-      totals = { expandTop: 0, collapseTop: 0, expandHeight: 0, collapseHeight: 0 }
-      batch.rails.set(change.element, totals)
-    }
-    if (isExpanding) {
-      totals.expandTop += change.topDelta
-      totals.expandHeight += change.heightDelta
-    } else {
-      totals.collapseTop += change.topDelta
-      totals.collapseHeight += change.heightDelta
-    }
-  }
-  return true
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
-}
-
-function collectFollowingElements(row: HTMLElement, root: HTMLElement): HTMLElement[] {
-  const out: HTMLElement[] = []
-  let node: HTMLElement | null = row
-  while (node && node !== root) {
-    let sibling = node.nextElementSibling
-    while (sibling) {
-      if (sibling instanceof HTMLElement) out.push(sibling)
-      sibling = sibling.nextElementSibling
-    }
-    node = node.parentElement
-  }
-  return out
+  /**
+   * Use the transform-based FLIP transition. Use "swap" when the header
+   * content also changes height between expanded and collapsed states.
+   */
+  animateFlip?: boolean | 'swap'
 }
 
 export function ExpandableEtaRow({
@@ -290,7 +45,7 @@ export function ExpandableEtaRow({
   children,
   panel,
   toggleLabel,
-  animateFlip = false,
+  animateFlip = true,
 }: Props) {
   const panelId = React.useId()
   const rowRef = React.useRef<HTMLDivElement>(null)
@@ -300,6 +55,8 @@ export function ExpandableEtaRow({
   const innerRef = React.useRef<HTMLDivElement>(null)
   const prevExpandedRef = React.useRef(expanded)
   const cleanupRef = React.useRef<FlipCleanup | null>(null)
+  const lastHeightRef = React.useRef<number | null>(null)
+  const isSwapFlip = animateFlip === 'swap'
 
   React.useEffect(() => {
     return () => {
@@ -307,6 +64,18 @@ export function ExpandableEtaRow({
       cleanupRef.current = null
     }
   }, [])
+
+  React.useEffect(() => {
+    if (!isSwapFlip) return
+    const surface = surfaceRef.current
+    if (!surface || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (cleanupRef.current) return
+      lastHeightRef.current = surface.getBoundingClientRect().height
+    })
+    observer.observe(surface)
+    return () => observer.disconnect()
+  }, [isSwapFlip])
 
   const handleToggle = () => {
     onToggle()
@@ -316,7 +85,13 @@ export function ExpandableEtaRow({
     const previousExpanded = prevExpandedRef.current
     prevExpandedRef.current = expanded
     if (!animateFlip) return
-    if (previousExpanded === expanded) return
+    const isSwap = animateFlip === 'swap'
+    if (previousExpanded === expanded) {
+      if (isSwap && !cleanupRef.current && surfaceRef.current) {
+        lastHeightRef.current = surfaceRef.current.getBoundingClientRect().height
+      }
+      return
+    }
     const row = rowRef.current
     const surface = surfaceRef.current
     const content = contentRef.current
@@ -330,7 +105,10 @@ export function ExpandableEtaRow({
     if (frame) cancelActiveFrameSession(frame)
     cleanupRef.current?.()
     cleanupRef.current = null
-    if (prefersReducedMotion()) return
+    if (prefersReducedMotion()) {
+      if (isSwap) lastHeightRef.current = surface.getBoundingClientRect().height
+      return
+    }
 
     const root =
       frame ?? (row.closest('[data-expand-root]') as HTMLElement | null) ?? row.parentElement ?? row
@@ -348,37 +126,98 @@ export function ExpandableEtaRow({
 
     panel.style.transition = 'none'
     inner.style.transition = 'none'
-    // Measure both geometries directly so collapse triggered by opening
-    // another row animates too, without relying on this row being clicked.
-    // Frame deltas use the real container height change so a grid sibling
-    // that already keeps the card tall does not clip the card needlessly.
-    let expandedHeight: number
-    let collapsedHeight: number
+    let expandedHeight = finalHeight
+    let collapsedHeight = finalHeight
     let frameDelta = 0
     let railNew: ReturnType<typeof readRails> = null
     let railOld: ReturnType<typeof readRails> = null
-    if (isExpanding) {
-      expandedHeight = finalHeight
-      const frameExpanded = frame ? frame.getBoundingClientRect().height : 0
-      railNew = readRails()
-      panel.style.gridTemplateRows = '0fr'
-      collapsedHeight = surface.getBoundingClientRect().height
-      railOld = readRails()
-      if (frame) {
-        frameDelta = Math.max(0, frameExpanded - frame.getBoundingClientRect().height)
+    let delta = 0
+    let startCut = 0
+    let endCut = 0
+    let followerShift = 0
+    let followerEndShift = 0
+
+    if (isSwap) {
+      const previousHeight = lastHeightRef.current
+      if (previousHeight === null) {
+        panel.style.transition = ''
+        inner.style.transition = ''
+        return
       }
-      panel.style.gridTemplateRows = '1fr'
+      if (isExpanding) {
+        const heightDelta = finalHeight - previousHeight
+        if (heightDelta <= 0.5) {
+          panel.style.transition = ''
+          panel.style.gridTemplateRows = ''
+          inner.style.transition = ''
+          lastHeightRef.current = finalHeight
+          return
+        }
+        delta = heightDelta
+        startCut = heightDelta
+        endCut = 0
+        followerShift = -heightDelta
+        followerEndShift = 0
+      } else {
+        // Hold the expanded panel while the new header content is measured,
+        // then clip down to the collapsed height.
+        panel.style.gridTemplateRows = '1fr'
+        const heldHeight = surface.getBoundingClientRect().height
+        const start = Math.max(0, heldHeight - previousHeight)
+        const end = Math.max(0, heldHeight - finalHeight)
+        if (end - start <= 0.5) {
+          panel.style.transition = ''
+          panel.style.gridTemplateRows = ''
+          inner.style.transition = ''
+          lastHeightRef.current = finalHeight
+          return
+        }
+        delta = end - start
+        startCut = start
+        endCut = end
+        followerShift = -start
+        followerEndShift = -end
+      }
     } else {
-      collapsedHeight = finalHeight
-      const frameCollapsed = frame ? frame.getBoundingClientRect().height : 0
-      railNew = readRails()
-      panel.style.gridTemplateRows = '1fr'
-      expandedHeight = surface.getBoundingClientRect().height
-      railOld = readRails()
-      if (frame) {
-        frameDelta = Math.max(0, frame.getBoundingClientRect().height - frameCollapsed)
+      // Measure both geometries directly so collapse triggered by opening
+      // another row animates too, without relying on this row being clicked.
+      // Frame deltas use the real container height change so a grid sibling
+      // that already keeps the card tall does not clip the card needlessly.
+      if (isExpanding) {
+        expandedHeight = finalHeight
+        const frameExpanded = frame ? frame.getBoundingClientRect().height : 0
+        railNew = readRails()
+        panel.style.gridTemplateRows = '0fr'
+        collapsedHeight = surface.getBoundingClientRect().height
+        railOld = readRails()
+        if (frame) {
+          frameDelta = Math.max(0, frameExpanded - frame.getBoundingClientRect().height)
+        }
+        panel.style.gridTemplateRows = '1fr'
+      } else {
+        collapsedHeight = finalHeight
+        const frameCollapsed = frame ? frame.getBoundingClientRect().height : 0
+        railNew = readRails()
+        panel.style.gridTemplateRows = '1fr'
+        expandedHeight = surface.getBoundingClientRect().height
+        railOld = readRails()
+        if (frame) {
+          frameDelta = Math.max(0, frame.getBoundingClientRect().height - frameCollapsed)
+        }
       }
+      delta = expandedHeight - collapsedHeight
+      if (delta <= 0.5) {
+        panel.style.transition = ''
+        panel.style.gridTemplateRows = ''
+        inner.style.transition = ''
+        return
+      }
+      startCut = isExpanding ? delta : 0
+      endCut = isExpanding ? 0 : delta
+      followerShift = isExpanding ? -delta : 0
+      followerEndShift = isExpanding ? 0 : -delta
     }
+
     const railChanges: RailChange[] = []
     if (railNew && railOld) {
       for (let i = 0; i < rails.length; i += 1) {
@@ -394,18 +233,7 @@ export function ExpandableEtaRow({
     }
     inner.style.opacity = '1'
     inner.style.transform = 'translateY(0)'
-    const delta = expandedHeight - collapsedHeight
-    if (delta <= 0.5) {
-      panel.style.transition = ''
-      panel.style.gridTemplateRows = ''
-      inner.style.transition = ''
-      inner.style.opacity = ''
-      inner.style.transform = ''
-      return
-    }
     const radius = getComputedStyle(surface).borderRadius || '24px'
-    const startCut = isExpanding ? delta : 0
-    const endCut = isExpanding ? 0 : delta
     const startClip = `inset(0px 0px ${startCut}px 0px round ${radius})`
     const endClip = `inset(0px 0px ${endCut}px 0px round ${radius})`
     surface.style.clipPath = startClip
@@ -465,6 +293,7 @@ export function ExpandableEtaRow({
       inner.style.transition = ''
       inner.style.opacity = ''
       inner.style.transform = ''
+      if (isSwap) lastHeightRef.current = finalHeight
       if (cleanupRef.current === cleanup) cleanupRef.current = null
     }
     cleanupRef.current = cleanup
@@ -478,14 +307,13 @@ export function ExpandableEtaRow({
         cleanup,
         railChanges,
         followerElements,
-        delta,
+        followerShift,
+        followerEndShift,
         rowWaits,
         isExpanding
       )
     if (frameOwned) return
 
-    const followerShift = isExpanding ? -delta : 0
-    const followerEndShift = isExpanding ? 0 : -delta
     for (const follower of followerElements) {
       animations.push(
         follower.animate(

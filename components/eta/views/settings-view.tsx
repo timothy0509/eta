@@ -24,6 +24,7 @@ import { useTheme } from 'next-themes'
 import * as React from 'react'
 
 import { FadeIn } from '@/components/m3/motion'
+import { useFlipExpandPanel } from '@/components/eta/expand-flip'
 import { LANG_LABELS, useTranslations } from '@/lib/eta/i18n'
 import { idbClear } from '@/lib/eta/cache/idb'
 import { STOP_ORDER_COMPANIES } from '@/lib/eta/companies'
@@ -145,6 +146,77 @@ type Category = {
   label: string
   desc?: string
   render: () => React.ReactNode
+}
+
+function SettingsAccordionCard({
+  category,
+  expanded,
+  onToggle,
+}: {
+  category: Category
+  expanded: boolean
+  onToggle: () => void
+}) {
+  const Icon = category.icon
+  const { surfaceRef, panelRef, innerRef } = useFlipExpandPanel<HTMLElement>(expanded)
+
+  return (
+    <section ref={surfaceRef} className="card-m3 overflow-hidden transition-colors">
+      <button
+        type="button"
+        id={`${category.id}-btn`}
+        aria-expanded={expanded}
+        aria-controls={`${category.id}-panel`}
+        onClick={onToggle}
+        className="ui-press focus-visible:ring-primary/40 flex min-h-[60px] w-full items-center gap-3 px-4 py-3.5 text-left focus-visible:ring-2 focus-visible:outline-none sm:px-5"
+      >
+        <span className="bg-secondary-container text-on-secondary-container flex h-9 w-9 shrink-0 items-center justify-center rounded-full">
+          <Icon className="h-[18px] w-[18px]" aria-hidden />
+        </span>
+        <span
+          className={cn(
+            'm3-title-md flex-1 transition-colors',
+            expanded ? 'text-on-surface' : 'text-on-surface-variant'
+          )}
+        >
+          {category.label}
+        </span>
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            'text-on-surface-variant ui-chevron h-[18px] w-[18px] shrink-0',
+            expanded && 'rotate-180'
+          )}
+        />
+      </button>
+      <div
+        ref={panelRef}
+        id={`${category.id}-panel`}
+        role="region"
+        aria-labelledby={`${category.id}-btn`}
+        aria-hidden={!expanded}
+        inert={!expanded}
+        className={cn(
+          'ui-expand-panel ui-expand-flip grid motion-reduce:transition-none',
+          expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div
+            ref={innerRef}
+            className={cn('ui-expand-inner', expanded ? 'translate-y-0' : '-translate-y-1.5')}
+          >
+            <div className="px-4 pt-1 pb-5 sm:px-5">
+              {category.desc && (
+                <p className="text-on-surface-variant m3-body-md">{category.desc}</p>
+              )}
+              <div className={cn(category.desc ? 'mt-4' : 'mt-1')}>{category.render()}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
 }
 
 export function SettingsView({ lang }: Props) {
@@ -700,65 +772,16 @@ export function SettingsView({ lang }: Props) {
         <p className="text-on-surface-variant m3-body-md mt-1">{t('settings.subheading')}</p>
       </header>
 
-      <div className="mx-auto mt-4 flex w-full max-w-2xl flex-col gap-2.5">
+      <div data-expand-frame className="mx-auto mt-4 flex w-full max-w-2xl flex-col gap-2.5">
         {categories.map((cat) => {
-          const Icon = cat.icon
           const expanded = activeId === cat.id
           return (
-            <section key={cat.id} className="card-m3 overflow-hidden transition-colors">
-              <button
-                type="button"
-                id={`${cat.id}-btn`}
-                aria-expanded={expanded}
-                aria-controls={`${cat.id}-panel`}
-                onClick={() => setActiveId(expanded ? '' : cat.id)}
-                className="ui-press focus-visible:ring-primary/40 flex min-h-[60px] w-full items-center gap-3 px-4 py-3.5 text-left focus-visible:ring-2 focus-visible:outline-none sm:px-5"
-              >
-                <span className="bg-secondary-container text-on-secondary-container flex h-9 w-9 shrink-0 items-center justify-center rounded-full">
-                  <Icon className="h-[18px] w-[18px]" aria-hidden />
-                </span>
-                <span
-                  className={cn(
-                    'm3-title-md flex-1 transition-colors',
-                    expanded ? 'text-on-surface' : 'text-on-surface-variant'
-                  )}
-                >
-                  {cat.label}
-                </span>
-                <ChevronDown
-                  aria-hidden
-                  className={cn(
-                    'text-on-surface-variant ui-chevron h-[18px] w-[18px] shrink-0',
-                    expanded && 'rotate-180'
-                  )}
-                />
-              </button>
-              <div
-                id={`${cat.id}-panel`}
-                role="region"
-                aria-labelledby={`${cat.id}-btn`}
-                aria-hidden={!expanded}
-                inert={!expanded}
-                className={cn(
-                  'ui-expand-panel grid motion-reduce:transition-none',
-                  expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
-                )}
-              >
-                <div className="min-h-0 overflow-hidden">
-                  <div
-                    className={cn(
-                      'ui-expand-inner',
-                      expanded ? 'translate-y-0' : '-translate-y-1.5'
-                    )}
-                  >
-                    <div className="px-4 pt-1 pb-5 sm:px-5">
-                      {cat.desc && <p className="text-on-surface-variant m3-body-md">{cat.desc}</p>}
-                      <div className={cn(cat.desc ? 'mt-4' : 'mt-1')}>{cat.render()}</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
+            <SettingsAccordionCard
+              key={cat.id}
+              category={cat}
+              expanded={expanded}
+              onToggle={() => setActiveId(expanded ? '' : cat.id)}
+            />
           )
         })}
       </div>

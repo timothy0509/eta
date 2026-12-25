@@ -119,7 +119,7 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
           {trainInfoNode ? (
             <div
               className={cn(
-                'ui-expand-panel grid motion-reduce:transition-none',
+                'ui-expand-panel ui-expand-flip grid motion-reduce:transition-none',
                 showSubtitle ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
               )}
               aria-hidden={!showSubtitle}
@@ -259,6 +259,7 @@ const LrtRouteDepartureRow = React.memo(function LrtRouteDepartureRow({
       className={staggerClass}
       panel={etaPanel}
       toggleLabel={`${routeNo} ${dest ?? ''}`.trim()}
+      animateFlip="swap"
     >
       {routeHeader({ showEta: !isExpanded, showSubtitle: !isExpanded })}
     </ExpandableEtaRow>
@@ -417,7 +418,7 @@ export const LrtResults = React.memo(function LrtResults({
               <span className="font-tabular">{schedule.system_time ?? ''}</span>
             </div>
 
-            <StaggerList className="space-y-0">
+            <StaggerList data-expand-frame className="space-y-0">
               {platformGroups.map((p, idx) => (
                 <LrtPlatformSection
                   key={p.platform_id}

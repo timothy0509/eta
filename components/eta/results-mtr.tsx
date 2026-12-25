@@ -305,6 +305,7 @@ function MtrLineCard({
       flush
       panel={expandedPanel}
       toggleLabel={line ? getMtrLineName(line, lang) : 'MTR'}
+      animateFlip="swap"
     >
       {header(true)}
       {expanded ? null : <div className="p-4">{collapsedSummary}</div>}
@@ -444,7 +445,7 @@ export const MtrResults = React.memo(function MtrResults({
             ) : null}
           </div>
         ) : (
-          <div>
+          <div data-expand-frame className="space-y-4">
             {/* Each card renders its own phone/desktop variant. */}
             <div className="space-y-4">
               {lineEntries.map(([key, payload], idx) => {

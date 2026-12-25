@@ -22,12 +22,13 @@ export function staggerClassForIndex(idx: number): string {
   return ''
 }
 
-type Props = {
-  children: React.ReactNode
-  className?: string
-}
+type Props = React.HTMLAttributes<HTMLDivElement>
 
 /** Vertical stack that applies the shared stagger rhythm to lists. */
-export function StaggerList({ children, className }: Props) {
-  return <div className={cn('space-y-2', className)}>{children}</div>
+export function StaggerList({ children, className, ...props }: Props) {
+  return (
+    <div className={cn('space-y-2', className)} {...props}>
+      {children}
+    </div>
+  )
 }

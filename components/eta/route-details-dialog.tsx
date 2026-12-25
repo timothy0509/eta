@@ -4,6 +4,7 @@ import { ArrowLeftRight, CalendarDays, ChevronDown, Clock, MapPin, Ticket } from
 import * as React from 'react'
 
 import { RouteBadge } from '@/components/eta/route-badge'
+import { useFlipExpandPanel } from '@/components/eta/expand-flip'
 import { StopFareTable } from '@/components/eta/stop-fare-table'
 import { Marquee } from '@/components/ui/marquee'
 import {
@@ -506,7 +507,9 @@ const SpecialTimetableCard = React.memo(function SpecialTimetableCard({
 /**
  * Collapsible special timetables. Keeping the open state here means toggling
  * the section only re-renders this subtree; the main timetable and memoized
- * cards stay untouched, so expanding or collapsing responds immediately.
+ * cards stay untouched. The panel animates by clipping and translating the
+ * already-laid-out card instead of animating grid-template-rows, which would
+ * force the browser to lay out every timetable card on each frame.
  */
 function SpecialTimetablesSection({
   entries,
@@ -529,9 +532,13 @@ function SpecialTimetablesSection({
   const [open, setOpen] = React.useState(false)
   const toggleId = React.useId()
   const panelId = React.useId()
+  const { surfaceRef, panelRef, innerRef } = useFlipExpandPanel<HTMLDivElement>(open)
 
   return (
-    <div className="bg-surface-container border-outline-variant/20 overflow-hidden rounded-2xl border">
+    <div
+      ref={surfaceRef}
+      className="bg-surface-container border-outline-variant/20 overflow-hidden rounded-2xl border"
+    >
       <button
         id={toggleId}
         type="button"
@@ -554,18 +561,20 @@ function SpecialTimetablesSection({
         </span>
       </button>
       <div
+        ref={panelRef}
         id={panelId}
         role="region"
         aria-labelledby={toggleId}
         aria-hidden={!open}
         inert={!open}
         className={cn(
-          'ui-expand-panel grid motion-reduce:transition-none',
+          'ui-expand-panel ui-expand-flip grid motion-reduce:transition-none',
           open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
         )}
       >
         <div className="min-h-0 overflow-hidden">
           <div
+            ref={innerRef}
             className={cn(
               'ui-expand-inner px-3.5 pb-1 sm:px-4',
               open ? 'translate-y-0' : '-translate-y-1.5'
@@ -697,7 +706,7 @@ export function FullTimetable({
     : t('kmb.scheduleDirectionUnavailable')
 
   return (
-    <div className="min-w-0 space-y-3">
+    <div data-expand-frame className="min-w-0 space-y-3">
       {hasOppositeDirection ? (
         <button
           type="button"

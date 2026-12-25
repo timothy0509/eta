@@ -637,12 +637,10 @@
       rotate var(--ui-dur-md) var(--ui-ease-out);
   }
 
-  /* Expandable ETA panel: grid-rows height plus fade. The expanded
-     class flips at toggle time so the transition runs in both
-     directions while the grid rows animate. */
+  /* Expandable panels: JS flips clip-path and transforms so opening a panel
+     never transitions grid rows or lays out its contents on each frame. */
   .ui-expand-panel {
     contain: layout paint;
-    transition: grid-template-rows 260ms var(--ui-ease-out);
   }
 
   .ui-expand-panel.ui-expand-flip {

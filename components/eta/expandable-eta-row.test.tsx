@@ -255,4 +255,85 @@ describe('ExpandableEtaRow frame batching', () => {
     expect(geometry.frameBg.style.transformOrigin).toBe('')
     expect(geometry.frameBg.style.willChange).toBe('')
   })
+
+  it('handles a header whose height swaps between collapsed and expanded states', async () => {
+    function SwapHarness() {
+      const [expanded, setExpanded] = useState(false)
+      return (
+        <ExpandableEtaRow
+          expanded={expanded}
+          onToggle={() => setExpanded((value) => !value)}
+          toggleLabel="Swap row"
+          animateFlip="swap"
+          panel={<div>Expanded panel</div>}
+        >
+          <div>{expanded ? 'Compact header' : 'Tall summary header'}</div>
+        </ExpandableEtaRow>
+      )
+    }
+
+    const originalRect = Element.prototype.getBoundingClientRect
+    Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: function () {
+        if (this instanceof HTMLElement) {
+          const button = this.querySelector<HTMLElement>('button[aria-label="Swap row"]')
+          const panel = button
+            ? document.getElementById(button.getAttribute('aria-controls') ?? '')
+            : null
+          if (button && panel) {
+            const expanded = button.getAttribute('aria-expanded') === 'true'
+            const rows =
+              panel.style.gridTemplateRows ||
+              (panel.className.includes('grid-rows-[1fr]') ? '1fr' : '0fr')
+            const height = (expanded ? 40 : 100) + (rows === '1fr' ? 200 : 0)
+            return {
+              x: 0,
+              y: 0,
+              left: 0,
+              top: 0,
+              width: 300,
+              height,
+              right: 300,
+              bottom: height,
+              toJSON: () => ({}),
+            } as DOMRect
+          }
+        }
+        return originalRect.call(this)
+      },
+    })
+
+    try {
+      const { getByLabelText } = render(<SwapHarness />)
+
+      fireEvent.click(getByLabelText('Swap row'))
+      const expandClip = animateCalls.find((call) => call.frames[0] && 'clipPath' in call.frames[0])
+      expect(expandClip?.frames).toEqual([
+        { clipPath: 'inset(0px 0px 140px 0px round 24px)' },
+        { clipPath: 'inset(0px 0px 0px 0px round 24px)' },
+      ])
+      await resolveAllAnimations()
+      animateCalls = []
+
+      fireEvent.click(getByLabelText('Swap row'))
+      const collapseClip = animateCalls.find(
+        (call) => call.frames[0] && 'clipPath' in call.frames[0]
+      )
+      expect(collapseClip?.frames).toEqual([
+        { clipPath: 'inset(0px 0px 60px 0px round 24px)' },
+        { clipPath: 'inset(0px 0px 200px 0px round 24px)' },
+      ])
+      await resolveAllAnimations()
+    } finally {
+      if (originalRect) {
+        Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+          configurable: true,
+          writable: true,
+          value: originalRect,
+        })
+      }
+    }
+  })
 })

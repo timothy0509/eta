@@ -312,6 +312,7 @@ export function StopSearch({
   const [failedWorker, setFailedWorker] = React.useState<Worker | null>(null)
   const workerSessionRef = React.useRef(0)
   const queryIdRef = React.useRef(0)
+  const watchdogRef = React.useRef<{ id: number; timer: number } | null>(null)
   const fallbackSessionRef = React.useRef<Promise<StopSearchSession> | null>(null)
   // Docs captured at send time, for tagging the matching response.
   const sendDocsRef = React.useRef<StopComputed[]>(stopComputed)
@@ -349,6 +350,13 @@ export function StopSearch({
     worker.onmessage = (event: MessageEvent<StopSearchWorkerEvent>) => {
       const msg = event.data
       if (msg.session !== workerSessionRef.current || msg.id !== queryIdRef.current) return
+      // The worker answered in time: cancel the prefix-only watchdog so it
+      // cannot overwrite the fuzzy results a second later.
+      const pendingWatchdog = watchdogRef.current
+      if (pendingWatchdog !== null) {
+        window.clearTimeout(pendingWatchdog.timer)
+        watchdogRef.current = null
+      }
       setResolved({
         query: msg.query,
         preferredCompany: msg.preferredCompany ?? null,
@@ -396,6 +404,11 @@ export function StopSearch({
     const docs = stopComputed
     let cancelled = false
     const answer = (groups: StopGroup[]): void => {
+      const pendingWatchdog = watchdogRef.current
+      if (pendingWatchdog?.id === id) {
+        window.clearTimeout(pendingWatchdog.timer)
+        watchdogRef.current = null
+      }
       if (cancelled || session !== workerSessionRef.current || id !== queryIdRef.current) return
       setResolved({ query, preferredCompany, docs, groups })
     }
@@ -405,13 +418,18 @@ export function StopSearch({
       try {
         worker.postMessage({ type: 'search', session, id, query, preferredCompany })
         // Watchdog: if the worker is wedged (for example a failed handshake),
-        // clear the pending dim state with prefix-only results.
-        const watchdog = window.setTimeout(() => {
+        // clear the pending dim state with prefix-only results. It is
+        // cancelled as soon as any real answer lands.
+        const timer = window.setTimeout(() => {
           answer(searchStopGroups(docs, null, query, preferredCompany))
         }, 1200)
+        watchdogRef.current = { id, timer }
         return () => {
           cancelled = true
-          window.clearTimeout(watchdog)
+          if (watchdogRef.current?.id === id) {
+            window.clearTimeout(watchdogRef.current.timer)
+            watchdogRef.current = null
+          }
         }
       } catch {
         // Posting failed: drop the dead worker and fall through to the
@@ -431,6 +449,10 @@ export function StopSearch({
     )
     return () => {
       cancelled = true
+      if (watchdogRef.current?.id === id) {
+        window.clearTimeout(watchdogRef.current.timer)
+        watchdogRef.current = null
+      }
     }
   }, [isOpen, debouncedQuery, stopComputed, preferredStopCompany, failedWorker])
 

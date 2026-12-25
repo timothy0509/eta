@@ -24,6 +24,7 @@ import {
   DepartureChips,
   CARD_CHIP_LIMIT,
 } from '@/components/eta/route-details-dialog'
+import { buildTimetableVariantInfos } from '@/lib/eta/headway/route-timetable'
 import { EmptyState } from '@/components/eta/empty-state'
 import { StaggerList, staggerClassForIndex } from '@/components/eta/stagger-list'
 import { TickingKmbMinutes } from '@/components/eta/ticking-eta'
@@ -336,6 +337,10 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
 
   const fareLabel = fare ? formatFareHkd(fare.hkd) : null
   const codeLabel = [stopChips.platform, stopChips.stopCode].filter(Boolean).join(' · ') || null
+  const timetableVariants = React.useMemo(
+    () => buildTimetableVariantInfos(baseKey, routeInfos),
+    [routeInfos, baseKey]
+  )
 
   const DetailsTextButton = (
     <RouteDetailsDialog
@@ -361,6 +366,7 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
       stopCode={stopChips.stopCode}
       fareLabel={fareLabel}
       lang={lang}
+      variants={timetableVariants}
     />
   )
 

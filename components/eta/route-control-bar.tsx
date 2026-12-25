@@ -10,7 +10,7 @@ import { useTranslations } from '@/lib/eta/i18n'
 import { formatKmbRouteEndpointName } from '@/lib/eta/kmb-stop-name'
 import { normalizeOperator } from '@/lib/eta/operator-colors'
 import { pickLang } from '@/lib/eta/pick-lang'
-import { MAX_NAMED_STOPS, type RouteVariantStopNote } from '@/lib/eta/route-variant-note'
+import { formatRouteVariantStopNote, type RouteVariantStopNote } from '@/lib/eta/route-variant-note'
 import type { UiLanguage } from '@/lib/eta/types'
 import { cn } from '@/lib/utils'
 
@@ -25,38 +25,6 @@ export type RouteControlOption = {
   destination: { en: string; tc: string; sc: string }
   /** Concise stop difference for this special variant, shown as a subtitle. */
   stopNote?: RouteVariantStopNote
-}
-
-const LIST_LOCALES: Record<UiLanguage, string> = {
-  en: 'en',
-  tc: 'zh-HK',
-  sc: 'zh-CN',
-}
-
-function localizeList(items: string[], lang: UiLanguage): string {
-  if (items.length <= 1) return items[0] ?? ''
-  return new Intl.ListFormat(LIST_LOCALES[lang], { style: 'long', type: 'conjunction' }).format(
-    items
-  )
-}
-
-function stopNoteLabel(
-  note: RouteVariantStopNote | undefined,
-  lang: UiLanguage,
-  tWithParams: (key: string, params: Record<string, string | number>) => string
-): string | null {
-  if (!note || note.stops.length === 0) return null
-  if (note.kind === 'origin') {
-    return tWithParams('kmb.departsFrom', { stop: note.stops[0] ?? '' })
-  }
-  const shown = note.stops.slice(0, MAX_NAMED_STOPS)
-  const stops = localizeList(shown, lang)
-  const rest = Math.max(0, note.total - shown.length)
-  const baseKey = note.kind === 'skips' ? 'kmb.skippedStops' : 'kmb.viaStops'
-  if (rest > 0) {
-    return tWithParams(`${baseKey}More`, { stops, count: rest, total: note.total })
-  }
-  return tWithParams(baseKey, { stops })
 }
 
 function directionLabel(bound: string, t: (key: string) => string): string | null {
@@ -182,7 +150,7 @@ export function RouteVariantSelect<T extends RouteControlOption>({
                 {group.options.map((option) => {
                   const selected = option.key === current.key
                   const suffix = suffixLabel(option, showOperator)
-                  const via = stopNoteLabel(option.stopNote, lang, tWithParams)
+                  const via = formatRouteVariantStopNote(option.stopNote, lang, tWithParams)
                   return (
                     <button
                       key={option.key}
@@ -332,6 +300,8 @@ export function RouteControlBar<T extends RouteControlOption>({
       <RouteScheduleSection
         variantKey={variantKey}
         lang={lang}
+        variants={options}
+        currentKey={currentKey}
         bar
         labelClassName={compact ? 'hidden' : undefined}
         className={cn('min-w-11 overflow-hidden', compact ? 'flex-none' : 'flex-[1_1_0%]')}

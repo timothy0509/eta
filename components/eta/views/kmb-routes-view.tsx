@@ -1254,7 +1254,7 @@ export function KmbRoutesView({
     () =>
       initialSelection
         ? `${resolveAppCompany(initialSelection.co, initialSelection.route)}|${initialSelection.route}|${regionOrdinal(initialSelection.region ?? '')}|${initialSelection.bound ?? ''}|${initialSelection.serviceType ?? ''}|@${selectionRevision}`
-        : `@${selectionRevision}`,
+        : '',
     [initialSelection, selectionRevision]
   )
 

@@ -243,6 +243,7 @@ const kmb: Record<string, TranslationEntry> = {
     tc: '由{origin}開出，不經{stops}等共 {total} 個車站',
     sc: '由{origin}开出，不经{stops}等共 {total} 个车站',
   },
+  noteSeparator: { en: '; ', tc: '，', sc: '，' },
   viaStopsMore: {
     en: 'Via {stops} plus {count} more',
     tc: '途經{stops}等共 {total} 個車站',

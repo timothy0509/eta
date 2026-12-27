@@ -412,6 +412,92 @@ describe('RouteVariantSelect', () => {
     tc.unmount()
   })
 
+  it('renders both via and skipped stops in one note', () => {
+    const options: RouteControlOption[] = [
+      {
+        key: 'kmb|B1|O|1',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '1',
+        operators: ['kmb'],
+        origin: { en: 'Tin Tsz', tc: '天慈', sc: '天慈' },
+        destination: { en: 'Lok Ma Chau', tc: '落馬洲', sc: '落马洲' },
+      },
+      {
+        key: 'kmb|B1|O|6',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '6',
+        operators: ['kmb'],
+        origin: { en: 'Tin Tsz', tc: '天慈', sc: '天慈' },
+        destination: { en: 'Lok Ma Chau', tc: '落馬洲', sc: '落马洲' },
+        stopNote: {
+          kind: 'via',
+          stops: ['Stop A', 'Stop B'],
+          total: 5,
+          skipped: { stops: ['Stop C', 'Stop D'], total: 4 },
+        },
+      },
+      {
+        key: 'kmb|B1|O|7',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '7',
+        operators: ['kmb'],
+        origin: { en: 'Park Central', tc: '將軍澳中心', sc: '将军澳中心' },
+        destination: { en: 'Lok Ma Chau', tc: '落馬洲', sc: '落马洲' },
+        stopNote: {
+          kind: 'via',
+          origin: 'Park Central',
+          stops: ['Stop E'],
+          total: 1,
+          skipped: { stops: ['Stop F'], total: 1 },
+        },
+      },
+    ]
+
+    const en = render(
+      <RouteVariantSelect
+        lang="en"
+        options={options}
+        currentKey={options[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(en.getByRole('button', { name: /Outbound Lok Ma Chau/ }))
+    expect(
+      en.getByText('Via Stop A and Stop B plus 3 more; Skips Stop C and Stop D plus 2 more')
+    ).not.toBeNull()
+    expect(en.getByText('Departs from Park Central, via Stop E; Skips Stop F')).not.toBeNull()
+    en.unmount()
+
+    const tcOptions = options.map((option) =>
+      option.stopNote
+        ? {
+            ...option,
+            stopNote: {
+              ...option.stopNote,
+              ...(option.stopNote.origin ? { origin: '將軍澳中心' } : {}),
+            },
+          }
+        : option
+    )
+    const tc = render(
+      <RouteVariantSelect
+        lang="tc"
+        options={tcOptions}
+        currentKey={tcOptions[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(tc.getByRole('button', { name: /去程 落馬洲/ }))
+    expect(
+      tc.getByText('途經Stop A及Stop B等共 5 個車站，不經Stop C及Stop D等共 4 個車站')
+    ).not.toBeNull()
+    expect(tc.getByText('由將軍澳中心開出，途經Stop E，不經Stop F')).not.toBeNull()
+    tc.unmount()
+  })
+
   it('renders the remaining stop count in tc and sc overflow labels', () => {
     const options: RouteControlOption[] = [
       {

@@ -37,6 +37,11 @@ export type RouteVariantStopNote = {
   total: number
   /** Departure origin when a special both starts elsewhere and changes stops. */
   origin?: string
+  /** Skipped stops when a via note also removes stops from the baseline. */
+  skipped?: {
+    stops: string[]
+    total: number
+  }
 }
 
 /** Max changed stops named in a note; the rest are folded into a count. */
@@ -61,28 +66,47 @@ export function formatRouteVariantStopNote(
   lang: UiLanguage,
   tWithParams: (key: string, params: Record<string, string | number>) => string
 ): string | null {
-  if (!note || note.stops.length === 0) return null
-  if (note.kind === 'origin') {
-    return tWithParams('kmb.departsFrom', { stop: note.stops[0] ?? '' })
+  const formatStops = (
+    baseKey: 'kmb.viaStops' | 'kmb.skippedStops',
+    stopList: string[],
+    total: number
+  ): string => {
+    const shown = stopList.slice(0, MAX_NAMED_STOPS)
+    const stops = localizeStopList(shown, lang)
+    const rest = Math.max(0, total - shown.length)
+    if (rest > 0) {
+      return tWithParams(`${baseKey}More`, { stops, count: rest, total })
+    }
+    return tWithParams(baseKey, { stops })
   }
-  const shown = note.stops.slice(0, MAX_NAMED_STOPS)
-  const stops = localizeStopList(shown, lang)
-  const rest = Math.max(0, note.total - shown.length)
-  const baseKey = note.kind === 'skips' ? 'kmb.skippedStops' : 'kmb.viaStops'
-  if (note.origin) {
-    const originKey = note.kind === 'skips' ? 'kmb.departsFromSkips' : 'kmb.departsFromVia'
-    const key = rest > 0 ? `${originKey}More` : originKey
-    return tWithParams(key, {
-      origin: note.origin,
-      stops,
-      count: rest,
-      total: note.total,
-    })
-  }
-  if (rest > 0) {
-    return tWithParams(`${baseKey}More`, { stops, count: rest, total: note.total })
-  }
-  return tWithParams(baseKey, { stops })
+
+  const primary = (() => {
+    if (!note || note.stops.length === 0) return null
+    if (note.kind === 'origin') {
+      return tWithParams('kmb.departsFrom', { stop: note.stops[0] ?? '' })
+    }
+    const shown = note.stops.slice(0, MAX_NAMED_STOPS)
+    const stops = localizeStopList(shown, lang)
+    const rest = Math.max(0, note.total - shown.length)
+    const baseKey = note.kind === 'skips' ? 'kmb.skippedStops' : 'kmb.viaStops'
+    if (note.origin) {
+      const originKey = note.kind === 'skips' ? 'kmb.departsFromSkips' : 'kmb.departsFromVia'
+      const key = rest > 0 ? `${originKey}More` : originKey
+      return tWithParams(key, {
+        origin: note.origin,
+        stops,
+        count: rest,
+        total: note.total,
+      })
+    }
+    if (rest > 0) {
+      return tWithParams(`${baseKey}More`, { stops, count: rest, total: note.total })
+    }
+    return tWithParams(baseKey, { stops })
+  })()
+  if (!primary || !note?.skipped || note.skipped.stops.length === 0) return primary
+  const skipped = formatStops('kmb.skippedStops', note.skipped.stops, note.skipped.total)
+  return `${primary}${tWithParams('kmb.noteSeparator', {})}${skipped}`
 }
 
 function stopNameKey(text: string): string {
@@ -270,6 +294,48 @@ function resolveSpecialOrigin(params: {
   return originStop ? displayPlaceName(originStop, lang) : ''
 }
 
+function originMatchesBaseline(params: {
+  displayOrigin: string
+  baseline: NormalStopSet
+  co: string
+  stopsById: Map<string, KmbStopSearchItem>
+  lang: UiLanguage
+}): boolean {
+  const { displayOrigin, baseline, co, stopsById, lang } = params
+  if (!displayOrigin) return false
+  const baselineOrigin = formatKmbRouteEndpointName(pickLang(baseline.origin, lang), {
+    co,
+    lang,
+  }).trim()
+  if (baselineOrigin && displayOrigin === baselineOrigin) return true
+  const baselineFirstStop = stopsById.get(baseline.stops[0] ?? '')
+  const baselineFirstName = baselineFirstStop ? displayPlaceName(baselineFirstStop, lang) : ''
+  return Boolean(baselineFirstName && displayOrigin === baselineFirstName)
+}
+
+function filterSameNamedStops(params: {
+  stopIds: string[]
+  otherStopIds: string[]
+  stopsById: Map<string, KmbStopSearchItem>
+  lang: UiLanguage
+}): string[] {
+  const { stopIds, otherStopIds, stopsById, lang } = params
+  const otherNames = new Set<string>()
+  for (const stopId of otherStopIds) {
+    const stop = stopsById.get(stopId)
+    if (!stop) continue
+    const nameKey = stopNameKey(displayPlaceName(stop, lang))
+    if (nameKey) otherNames.add(nameKey)
+  }
+  if (otherNames.size === 0) return stopIds
+  return stopIds.filter((stopId) => {
+    const stop = stopsById.get(stopId)
+    if (!stop) return true
+    const nameKey = stopNameKey(displayPlaceName(stop, lang))
+    return !nameKey || !otherNames.has(nameKey)
+  })
+}
+
 const stopRouteCountsCache = new WeakMap<RouteVariantStopSource[], Map<string, number>>()
 
 /**
@@ -414,6 +480,76 @@ export function computeRouteVariantStopNotes(
   ): RouteVariantStopNote | null => {
     if (baseline.bound !== special.bound) return null
     const first = special.stops[0]!
+    const displayOrigin = resolveSpecialOrigin({
+      special,
+      firstStopId: first,
+      normal: baseline,
+      stopsById,
+      lang,
+    })
+    const originChanged =
+      Boolean(displayOrigin) &&
+      !originMatchesBaseline({
+        displayOrigin,
+        baseline,
+        co: special.co,
+        stopsById,
+        lang,
+      })
+    const routeCounts = getStopRouteCounts(routeStops)
+    const summarizeSkipped = (stopIds: string[]) => {
+      const total = countDistinctStopIds(stopIds)
+      if (total === 0) return null
+      const candidates = collectStopCandidates({
+        stopIds,
+        stopsById,
+        routeCounts,
+        lang,
+        clusterNearby: total > MAX_NAMED_STOPS,
+      })
+      return candidates.length > 0 ? summarizeCandidates(candidates, total) : null
+    }
+
+    if (!originChanged) {
+      const baselineSet = new Set(baseline.stops)
+      const specialSet = new Set(special.stops)
+      const skippedIds = filterSameNamedStops({
+        stopIds: baseline.stops.filter((stopId) => !specialSet.has(stopId)),
+        otherStopIds: special.stops,
+        stopsById,
+        lang,
+      })
+      const addedIds = filterSameNamedStops({
+        stopIds: special.stops.filter((stopId) => !baselineSet.has(stopId)),
+        otherStopIds: baseline.stops,
+        stopsById,
+        lang,
+      })
+      if (special.stops.length < baseline.stops.length) {
+        const skipped = summarizeSkipped(skippedIds)
+        if (skipped) return { kind: 'skips', ...skipped }
+      }
+      const addedTotal = countDistinctStopIds(addedIds)
+      if (addedTotal > 0) {
+        const addedCandidates = collectStopCandidates({
+          stopIds: addedIds,
+          stopsById,
+          routeCounts,
+          lang,
+          clusterNearby: true,
+        })
+        if (addedCandidates.length > 0) {
+          const skipped = summarizeSkipped(skippedIds)
+          return {
+            kind: 'via',
+            ...summarizeCandidates(addedCandidates, addedTotal),
+            ...(skipped ? { skipped } : {}),
+          }
+        }
+      }
+      return null
+    }
+
     let joinSpecialIndex = -1
     let joinBaselineIndex = -1
     for (let index = 0; index < special.stops.length; index += 1) {
@@ -425,38 +561,27 @@ export function computeRouteVariantStopNotes(
       }
     }
     if (joinSpecialIndex < 0) return null
-    const originChanged = joinSpecialIndex > 0 || joinBaselineIndex > 0
-    if (originChanged && commonSuffixLength(baseline.stops, special.stops) < 2) return null
-    const displayOrigin = originChanged
-      ? resolveSpecialOrigin({
-          special,
-          firstStopId: first,
-          normal: baseline,
-          stopsById,
-          lang,
-        })
-      : ''
+    if (commonSuffixLength(baseline.stops, special.stops) < 2) return null
     const baselineTail = baseline.stops.slice(joinBaselineIndex)
     const specialTail = special.stops.slice(joinSpecialIndex)
     const baselineTailSet = new Set(baselineTail)
     const specialTailSet = new Set(specialTail)
-    const skippedIds = baselineTail.filter((stopId) => !specialTailSet.has(stopId))
-    const addedIds = specialTail.filter((stopId) => !baselineTailSet.has(stopId))
-    const routeCounts = getStopRouteCounts(routeStops)
-    const skippedTotal = countDistinctStopIds(skippedIds)
+    const skippedIds = filterSameNamedStops({
+      stopIds: baselineTail.filter((stopId) => !specialTailSet.has(stopId)),
+      otherStopIds: specialTail,
+      stopsById,
+      lang,
+    })
+    const addedIds = filterSameNamedStops({
+      stopIds: specialTail.filter((stopId) => !baselineTailSet.has(stopId)),
+      otherStopIds: baselineTail,
+      stopsById,
+      lang,
+    })
     if (specialTail.length < baselineTail.length) {
-      const skippedCandidates = collectStopCandidates({
-        stopIds: skippedIds,
-        stopsById,
-        routeCounts,
-        lang,
-        clusterNearby: skippedTotal > MAX_NAMED_STOPS,
-      })
-      if (skippedCandidates.length > 0) {
-        const note: RouteVariantStopNote = {
-          kind: 'skips',
-          ...summarizeCandidates(skippedCandidates, skippedTotal),
-        }
+      const skipped = summarizeSkipped(skippedIds)
+      if (skipped) {
+        const note: RouteVariantStopNote = { kind: 'skips', ...skipped }
         if (displayOrigin) note.origin = displayOrigin
         return note
       }
@@ -471,9 +596,11 @@ export function computeRouteVariantStopNotes(
         clusterNearby: true,
       })
       if (addedCandidates.length > 0) {
+        const skipped = summarizeSkipped(skippedIds)
         const note: RouteVariantStopNote = {
           kind: 'via',
           ...summarizeCandidates(addedCandidates, addedTotal),
+          ...(skipped ? { skipped } : {}),
         }
         if (displayOrigin) note.origin = displayOrigin
         return note

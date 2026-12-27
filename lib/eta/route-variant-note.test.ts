@@ -760,6 +760,43 @@ describe('computeRouteVariantStopNotes', () => {
     })
   })
 
+  it('describes the added path when the origin name matches despite a different stop id', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('A1', 'Tin Tsz Bus Terminus', '天慈總站'),
+      stopInfo('A2', 'Tin Tsz Bus Terminus', '天慈總站'),
+      stopInfo('N1', 'Normal Only', '正常獨有'),
+      stopInfo('X1', 'Wetland Park', '香港濕地公園'),
+      stopInfo('X2', 'Tin Shui Wai Station', '天水圍站'),
+      stopInfo('S1', 'Shared One', '共用一'),
+      stopInfo('S2', 'Shared Two', '共用二'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'special-6', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['A1', 'N1', 'S1', 'S2']),
+      ...rowsForService('2', ['A2', 'X1', 'X2', 'S1', 'S2']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special-6')).toEqual({
+      kind: 'via',
+      stops: ['Wetland Park', 'Tin Shui Wai Station'],
+      total: 2,
+      skipped: {
+        stops: ['Normal Only'],
+        total: 1,
+      },
+    })
+  })
+
   it('combines an origin change with the added stop after a mid-route diversion', () => {
     const variants = [
       variant({ key: 'normal' }),
@@ -787,6 +824,10 @@ describe('computeRouteVariantStopNotes', () => {
       origin: 'Cathay Pacific City',
       stops: ['Hong Kong SkyCity Marriott Hotel'],
       total: 1,
+      skipped: {
+        stops: ['Airport (Ground Transportation Centre)'],
+        total: 1,
+      },
     })
   })
 

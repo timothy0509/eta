@@ -48,7 +48,8 @@ function stopInfo(
   nameEn: string,
   nameTc: string,
   lat = 0,
-  lng = 0
+  lng = 0,
+  isKmb = false
 ): [string, KmbStopSearchItem] {
   return [
     stopId,
@@ -59,7 +60,7 @@ function stopInfo(
       nameSc: nameTc,
       lat,
       lng,
-      isKmb: false,
+      isKmb,
     },
   ]
 }
@@ -1002,6 +1003,183 @@ describe('computeRouteVariantStopNotes', () => {
     })
 
     expect(result.get('special')).toBeUndefined()
+  })
+
+  it('keeps a CTB origin change when only the street matches the endpoint name', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('O1', 'Yau Tong, Lei Yue Mun Road', '油塘, 鯉魚門道'),
+      stopInfo('O2', 'Yau Tong, Kwun Tong Road', '油塘, 觀塘道'),
+      stopInfo('S1', 'Shared One', '共用一'),
+      stopInfo('S2', 'Shared Two', '共用二'),
+    ])
+    const variants = [
+      variant({
+        key: 'normal',
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+      }),
+      variant({
+        key: 'special',
+        serviceType: '2',
+        gtfsId: '1000462',
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+      }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['O1', 'S1', 'S2']),
+      ...rowsForService('2', ['O2', 'S1', 'S2']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'origin',
+      stops: ['Yau Tong'],
+      total: 1,
+    })
+  })
+
+  it('still cancels CTB stops with the same full name and street', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('O1', 'Yau Tong, Lei Yue Mun Road', '油塘, 鯉魚門道'),
+      stopInfo('O2', 'Yau Tong, Lei Yue Mun Road', '油塘, 鯉魚門道'),
+      stopInfo('N1', 'Normal Only', '正常獨有'),
+      stopInfo('X1', 'Extra Stop', '新增站'),
+      stopInfo('S1', 'Shared One', '共用一'),
+      stopInfo('S2', 'Shared Two', '共用二'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'special', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['O1', 'N1', 'S1', 'S2']),
+      ...rowsForService('2', ['O2', 'X1', 'S1', 'S2']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'via',
+      stops: ['Extra Stop'],
+      total: 1,
+      skipped: {
+        stops: ['Normal Only'],
+        total: 1,
+      },
+    })
+  })
+
+  it('matches a re-keyed destination by full name when choosing the normal baseline', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('A', 'Origin', '起點'),
+      stopInfo('M', 'Normal Only', '正常獨有'),
+      stopInfo('X', 'Extra Stop', '新增站'),
+      stopInfo('Z1', 'Tin Shui Wai Station', '天水圍站'),
+      stopInfo('Z2', 'Tin Shui Wai Station', '天水圍站'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'special', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['A', 'M', 'Z1']),
+      ...rowsForService('2', ['A', 'X', 'Z2']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'via',
+      stops: ['Extra Stop'],
+      total: 1,
+      skipped: {
+        stops: ['Normal Only'],
+        total: 1,
+      },
+    })
+  })
+
+  it('uses KMB stop-code-stripped names as the fallback in non-English locales', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('K1', 'Tin Tsz Bus Terminus (WT916)', '天慈總站 (WT916)', 0, 0, true),
+      stopInfo('K2', 'Tin Tsz Bus Terminus (WT917)', '天慈總站 (WT917)', 0, 0, true),
+      stopInfo('N1', 'Normal Only (AA101)', '正常獨有 (AA101)', 0, 0, true),
+      stopInfo('X1', 'Wetland Park (BB202)', '香港濕地公園 (BB202)', 0, 0, true),
+      stopInfo('S1', 'Shared One', '共用一', 0, 0, false),
+      stopInfo('S2', 'Shared Two', '共用二', 0, 0, false),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'special', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['K1', 'N1', 'S1', 'S2']),
+      ...rowsForService('2', ['K2', 'X1', 'S1', 'S2']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'tc',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'via',
+      stops: ['香港濕地公園'],
+      total: 1,
+      skipped: {
+        stops: ['正常獨有'],
+        total: 1,
+      },
+    })
+  })
+
+  it('cancels only the matched count when duplicate skipped names outnumber added names', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('A', 'Origin', '起點'),
+      stopInfo('P1', 'Duplicate Place', '重複地點'),
+      stopInfo('P2', 'Duplicate Place', '重複地點'),
+      stopInfo('P3', 'Duplicate Place', '重複地點'),
+      stopInfo('S1', 'Shared One', '共用一'),
+      stopInfo('S2', 'Shared Two', '共用二'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'special', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['A', 'P1', 'P2', 'S1', 'S2']),
+      ...rowsForService('2', ['A', 'P3', 'S1', 'S2']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'skips',
+      stops: ['Duplicate Place'],
+      total: 1,
+    })
   })
 
   it('caches derived notes by route data, variants, stop map and language', () => {

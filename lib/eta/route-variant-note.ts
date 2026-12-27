@@ -346,16 +346,22 @@ function startMatchesBaseline(params: {
   lang: UiLanguage
 }): boolean {
   const { specialFirstStopId, baseline, co, stopsById, lang } = params
+  const baselineFirstStopId = baseline.stops[0] ?? ''
   if (
     sameStartStop({
       specialStopId: specialFirstStopId,
-      baselineStopId: baseline.stops[0] ?? '',
+      baselineStopId: baselineFirstStopId,
       stopsById,
       lang,
     })
   ) {
     return true
   }
+  const baselineFirstStopAvailable =
+    Boolean(baselineFirstStopId.trim()) &&
+    Boolean(stopsById.get(baselineFirstStopId)) &&
+    Boolean(stopMatchNameKey(baselineFirstStopId, stopsById, lang))
+  if (baselineFirstStopAvailable) return false
   const specialName = stopDisplayNameKey(specialFirstStopId, stopsById, lang)
   if (!specialName) return false
   const baselineOrigin = formatKmbRouteEndpointName(pickLang(baseline.origin, lang), {
@@ -693,9 +699,30 @@ export function computeRouteVariantStopNotes(
       continue
     }
     let note: RouteVariantStopNote | null = null
-    for (const baseline of sortByCloseness(special, normalByLastStop.get(last) ?? [])) {
+    const exactLastBaselines = normalByLastStop.get(last) ?? []
+    for (const baseline of sortByCloseness(special, exactLastBaselines)) {
       note = noteAgainstBaseline(special, baseline)
       if (note) break
+    }
+    if (!note) {
+      const rekeyedLastBaselines = sortByCloseness(
+        special,
+        allNormals.filter(
+          (entry) =>
+            entry.bound === special.bound &&
+            !exactLastBaselines.includes(entry) &&
+            sameStartStop({
+              specialStopId: last,
+              baselineStopId: entry.stops[entry.stops.length - 1] ?? '',
+              stopsById,
+              lang,
+            })
+        )
+      )
+      for (const baseline of rekeyedLastBaselines) {
+        note = noteAgainstBaseline(special, baseline)
+        if (note) break
+      }
     }
     const startsLikeNormal = allNormals.some(
       (entry) =>

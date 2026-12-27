@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronLeft, Clock, Info, Search, X } from 'lucide-react'
+import { ChevronLeft, Clock, Search, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import * as React from 'react'
 
@@ -15,7 +15,7 @@ import {
   type FareViewMode,
 } from '@/components/eta/fare-view-toggle'
 import { OperatorFilter } from '@/components/eta/operator-filter'
-import { RouteControlBar, RouteVariantSelect } from '@/components/eta/route-control-bar'
+import { RouteControlBar } from '@/components/eta/route-control-bar'
 import { formatScheduledLine } from '@/components/eta/results-kmb'
 import {
   SpecialDeparturesLine,
@@ -24,13 +24,6 @@ import {
 } from '@/components/eta/route-details-dialog'
 import { ResultsSkeleton } from '@/components/eta/results-skeleton'
 import { RouteResultCard } from '@/components/eta/route-result-card'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { RouteStopCard } from '@/components/eta/route-stop-timeline'
 import { staggerClassForIndex } from '@/components/eta/stagger-list'
@@ -2161,48 +2154,20 @@ export function KmbRoutesView({
                     })}
                   </Marquee>
                 )}
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={t('common.routeDetails')}
-                      title={t('common.routeDetails')}
-                      className="text-on-surface-variant hover:text-on-surface ui-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none"
-                    >
-                      <Info className="h-5 w-5" aria-hidden />
-                    </button>
-                  </DialogTrigger>
-                  <DialogContent className="bg-surface-container-low max-h-[85dvh] gap-0 overflow-y-auto rounded-3xl border-0 p-0">
-                    <div className="space-y-4 p-5">
-                      <DialogHeader className="text-left">
-                        <DialogTitle className="text-on-surface m3-title-lg">
-                          {t('common.routeDetails')}
-                        </DialogTitle>
-                      </DialogHeader>
-                      {currentVariant && (
-                        <RouteControlBar
-                          lang={lang}
-                          options={variantsForRoute}
-                          currentKey={currentVariant.key}
-                          onSelect={setSelectedVariant}
-                          showOperator={showOperatorInVariants}
-                          showVariantSelect={false}
-                          variantKey={`${normalizeOperator(currentVariant.co)}|${currentVariant.route.toUpperCase()}|${currentVariant.bound}|${currentVariant.serviceType}`}
-                          onSave={onSaveRoute}
-                        />
-                      )}
-                    </div>
-                  </DialogContent>
-                </Dialog>
               </div>
               {currentVariant && (
-                <RouteVariantSelect
+                <RouteControlBar
                   lang={lang}
                   options={variantsForRoute}
                   currentKey={currentVariant.key}
                   onSelect={setSelectedVariant}
                   showOperator={showOperatorInVariants}
-                  className="mt-1 w-full sm:mt-1.5"
+                  variantKey={`${normalizeOperator(currentVariant.co)}|${currentVariant.route.toUpperCase()}|${currentVariant.bound}|${currentVariant.serviceType}`}
+                  onSave={onSaveRoute}
+                  co={currentVariant.co}
+                  operators={currentVariant.operators}
+                  route={currentVariant.route}
+                  className="mt-1 sm:mt-1.5"
                 />
               )}
             </div>
@@ -2451,6 +2416,9 @@ export function KmbRoutesView({
                       showOperator={showOperatorInVariants}
                       variantKey={`${normalizeOperator(currentVariant.co)}|${currentVariant.route.toUpperCase()}|${currentVariant.bound}|${currentVariant.serviceType}`}
                       onSave={onSaveRoute}
+                      co={currentVariant.co}
+                      operators={currentVariant.operators}
+                      route={currentVariant.route}
                     />
                   )}
                 </RouteDrilldown>

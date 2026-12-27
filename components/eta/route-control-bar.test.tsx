@@ -1,6 +1,6 @@
 'use client'
 
-import { act, fireEvent } from '@testing-library/react'
+import { fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -8,7 +8,16 @@ import {
   RouteVariantSelect,
   type RouteControlOption,
 } from '@/components/eta/route-control-bar'
+import { fetchRouteNotices } from '@/lib/eta/route-notices'
 import { render } from '@/lib/test-utils'
+
+vi.mock('@/lib/eta/route-notices', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/eta/route-notices')>()
+  return {
+    ...actual,
+    fetchRouteNotices: vi.fn(),
+  }
+})
 
 const OPTIONS: RouteControlOption[] = [
   {
@@ -559,146 +568,126 @@ describe('RouteVariantSelect', () => {
   })
 })
 
+const CTB_OPTIONS: RouteControlOption[] = [
+  {
+    key: 'ctb|720|O|1',
+    co: 'ctb',
+    bound: 'O',
+    serviceType: '1',
+    operators: ['ctb'],
+    origin: { en: 'Sai Wan Ho', tc: '西灣河', sc: '西湾河' },
+    destination: { en: 'Central', tc: '中環', sc: '中环' },
+  },
+]
+
+const NOTICE = {
+  id: 'LCK2611-006',
+  title: {
+    en: 'Bus Stop Temporary Relocation',
+    tc: '巴士站暫時遷移',
+    sc: '巴士站暂时迁移',
+  },
+  url: 'https://app.kmb.hk/app1933/Route/route_notice_record/1.pdf',
+}
+
 describe('RouteControlBar', () => {
   afterEach(() => {
-    vi.unstubAllGlobals()
+    vi.clearAllMocks()
   })
 
-  it('lays out the buttons at 2:1:1 with labels shown when the destination fits', () => {
-    const { getByRole, unmount } = render(
-      <RouteControlBar
-        lang="en"
-        options={OPTIONS}
-        currentKey={OPTIONS[0]!.key}
-        onSelect={() => {}}
-        variantKey="kmb|14D|O|1"
-        onSave={() => {}}
-      />
-    )
-    const trigger = getByRole('button', { name: 'Outbound Choi Hung' })
-    expect(trigger.className).toContain('flex-[2_1_0%]')
-    // No headway index loads in tests, so the timetable holds its 1-share
-    // slot as a disabled placeholder instead of vanishing.
-    const schedule = getByRole('button', { name: 'Timetable' })
-    expect(schedule.getAttribute('disabled')).not.toBeNull()
-    expect(schedule.className).toContain('flex-[1_1_0%]')
-    // jsdom has no layout, so nothing overflows and both labels stay visible.
-    const scheduleLabel = Array.from(schedule.querySelectorAll('span')).find((span) =>
-      span.textContent?.includes('Timetable')
-    )
-    expect(scheduleLabel?.className ?? '').not.toContain('hidden')
-    const save = getByRole('button', { name: 'Save' })
-    expect(save.className).toContain('flex-[1_1_0%]')
-    const label = Array.from(save.querySelectorAll('span')).find((span) =>
-      span.textContent?.includes('Save')
-    )
-    expect(label?.className ?? '').not.toContain('hidden')
-    expect(label?.className ?? '').not.toContain('truncate')
-    unmount()
-  })
-
-  it('splits the row evenly with labels visible when the variant picker is hidden', () => {
+  it('renders only the route selector and info button in the top controls', () => {
     const { getByRole, queryByRole, unmount } = render(
       <RouteControlBar
         lang="en"
         options={OPTIONS}
         currentKey={OPTIONS[0]!.key}
         onSelect={() => {}}
-        showVariantSelect={false}
         variantKey="kmb|14D|O|1"
         onSave={() => {}}
+        route="14D"
       />
     )
-    expect(queryByRole('button', { name: 'Outbound Choi Hung' })).toBeNull()
-    const schedule = getByRole('button', { name: 'Timetable' })
-    const save = getByRole('button', { name: 'Save' })
-    expect(schedule.className).toContain('flex-[1_1_0%]')
-    expect(save.className).toContain('flex-[1_1_0%]')
-    const scheduleLabel = Array.from(schedule.querySelectorAll('span')).find((span) =>
-      span.textContent?.includes('Timetable')
-    )
-    expect(scheduleLabel?.className ?? '').not.toContain('hidden')
-    const label = Array.from(save.querySelectorAll('span')).find((span) =>
-      span.textContent?.includes('Save')
-    )
-    expect(label?.className ?? '').not.toContain('hidden')
+
+    expect(getByRole('button', { name: 'Outbound Choi Hung' })).not.toBeNull()
+    expect(getByRole('button', { name: 'Route details' })).not.toBeNull()
+    expect(queryByRole('button', { name: 'Timetable' })).toBeNull()
+    expect(queryByRole('button', { name: 'Save' })).toBeNull()
     unmount()
   })
 
-  it('hides the side labels while the destination truncates, then restores them', () => {
-    // jsdom has neither layout nor ResizeObserver: stub the observer and fake
-    // the measurements the bar reads.
-    const callbacks: Array<() => void> = []
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(callback: () => void) {
-          callbacks.push(callback)
-        }
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      }
-    )
-    const { getByRole, getByText, unmount } = render(
+  it('opens KMB route info with timetable and notices tabs plus the save button', async () => {
+    vi.mocked(fetchRouteNotices).mockResolvedValue([NOTICE])
+    const onSave = vi.fn()
+    const { getByRole, findByRole, unmount } = render(
       <RouteControlBar
         lang="en"
         options={OPTIONS}
         currentKey={OPTIONS[0]!.key}
         onSelect={() => {}}
         variantKey="kmb|14D|O|1"
-        onSave={() => {}}
+        onSave={onSave}
+        co="kmb"
+        operators={['kmb']}
+        route="14D"
       />
     )
-    const destination = getByText('Choi Hung')
-    const buttonOf = (name: string) => getByRole('button', { name })
-    const labelOf = (name: string) =>
-      Array.from(buttonOf(name).querySelectorAll('span')).find((span) =>
-        span.textContent?.includes(name)
-      )!
-    const fakeDestination = (clientWidth: number) => {
-      Object.defineProperty(destination, 'scrollWidth', { value: 300, configurable: true })
-      Object.defineProperty(destination, 'clientWidth', { value: clientWidth, configurable: true })
-    }
-    const fakeSides = (width: number) => {
-      for (const button of [buttonOf('Timetable'), buttonOf('Save')]) {
-        Object.defineProperty(button, 'offsetWidth', { value: width, configurable: true })
-      }
-    }
 
-    // Destination overflows while expanded: both buttons collapse to icons
-    // and drop their 1-share claim, but keep their names.
-    fakeSides(100)
-    fakeDestination(120)
-    act(() => {
-      for (const callback of callbacks) callback()
-    })
-    expect(labelOf('Timetable').className).toContain('hidden')
-    expect(labelOf('Save').className).toContain('hidden')
-    expect(buttonOf('Timetable').className).toContain('flex-none')
-    expect(buttonOf('Save').className).toContain('flex-none')
-    expect(buttonOf('Timetable')).not.toBeNull()
-    expect(buttonOf('Save')).not.toBeNull()
+    fireEvent.click(getByRole('button', { name: 'Route details' }))
 
-    // Slightly more room, still short of handing the recorded 112px back:
-    // stays collapsed instead of flapping.
-    fakeSides(44)
-    fakeDestination(310)
-    act(() => {
-      for (const callback of callbacks) callback()
-    })
-    expect(labelOf('Timetable').className).toContain('hidden')
-    expect(labelOf('Save').className).toContain('hidden')
+    expect(getByRole('tab', { name: /Timetable/ })).not.toBeNull()
+    expect(getByRole('tab', { name: /Notices/ })).not.toBeNull()
+    fireEvent.click(getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledTimes(1)
 
-    // Room covers the recorded widths with room to spare: labels return and
-    // the 2:1:1 split is restored.
-    fakeDestination(500)
-    act(() => {
-      for (const callback of callbacks) callback()
-    })
-    expect(labelOf('Timetable').className).not.toContain('hidden')
-    expect(labelOf('Save').className).not.toContain('hidden')
-    expect(buttonOf('Save').className).toContain('flex-[1_1_0%]')
+    fireEvent.mouseDown(getByRole('tab', { name: /Notices/ }), { button: 0 })
+    const link = await findByRole('link', { name: /Bus Stop Temporary Relocation/ })
+    expect(link.getAttribute('href')).toBe(NOTICE.url)
+    unmount()
+  })
+
+  it('shows the timetable directly without tabs for CTB routes', () => {
+    const { getByRole, queryByRole, unmount } = render(
+      <RouteControlBar
+        lang="en"
+        options={CTB_OPTIONS}
+        currentKey={CTB_OPTIONS[0]!.key}
+        onSelect={() => {}}
+        variantKey="ctb|720|O|1"
+        onSave={() => {}}
+        co="ctb"
+        operators={['ctb']}
+        route="720"
+      />
+    )
+
+    fireEvent.click(getByRole('button', { name: 'Route details' }))
+
+    expect(queryByRole('tab')).toBeNull()
+    expect(getByRole('heading', { name: 'Route details' })).not.toBeNull()
+    expect(getByRole('button', { name: 'Save' })).not.toBeNull()
+    unmount()
+  })
+
+  it('treats LWB routes as having notice tabs', () => {
+    const lwbOptions: RouteControlOption[] = [
+      { ...OPTIONS[0]!, key: 'lwb|A31|O|1', co: 'lwb', operators: ['lwb'] },
+    ]
+    const { getByRole, unmount } = render(
+      <RouteControlBar
+        lang="en"
+        options={lwbOptions}
+        currentKey={lwbOptions[0]!.key}
+        onSelect={() => {}}
+        variantKey="lwb|A31|O|1"
+        onSave={() => {}}
+        co="lwb"
+        operators={['lwb']}
+        route="A31"
+      />
+    )
+
+    fireEvent.click(getByRole('button', { name: 'Route details' }))
+    expect(getByRole('tab', { name: /Notices/ })).not.toBeNull()
     unmount()
   })
 })

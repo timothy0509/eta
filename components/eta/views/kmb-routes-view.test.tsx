@@ -14,6 +14,7 @@ import {
   fetchKmbStopEtas,
   fetchKmbStops,
 } from '@/lib/eta/client'
+import { fetchRouteNotices } from '@/lib/eta/route-notices'
 
 vi.mock('@/lib/eta/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/eta/client')>()
@@ -23,6 +24,14 @@ vi.mock('@/lib/eta/client', async (importOriginal) => {
     fetchKmbRouteStops: vi.fn(),
     fetchKmbStops: vi.fn(),
     fetchKmbStopEtas: vi.fn(),
+  }
+})
+
+vi.mock('@/lib/eta/route-notices', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/eta/route-notices')>()
+  return {
+    ...actual,
+    fetchRouteNotices: vi.fn(async () => []),
   }
 })
 
@@ -260,6 +269,37 @@ describe('KmbRoutesView auto-refresh', () => {
     rerender(view(true))
     await vi.advanceTimersByTimeAsync(500)
     expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBeGreaterThan(baseline)
+  })
+
+  it('shows company route notices from the info dialog for the selected route', async () => {
+    vi.mocked(fetchRouteNotices).mockResolvedValueOnce([
+      {
+        id: 'notice-1',
+        title: {
+          en: 'Bus Stop Temporary Relocation',
+          tc: '巴士站暫時遷移',
+          sc: '巴士站暂时迁移',
+        },
+        url: 'https://app.kmb.hk/app1933/Route/route_notice_record/1.pdf',
+      },
+    ])
+    render(<KmbRoutesView lang="en" initialSelection={INITIAL_SELECTION} autoRefreshSeconds={0} />)
+    await settle()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Route details' }))
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Notices/ }), { button: 0 })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(fetchRouteNotices).toHaveBeenCalledWith(
+      { company: 'kmb', route: '98C' },
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    )
+    const link = screen.getByRole('link', { name: /Bus Stop Temporary Relocation/ })
+    expect(link.getAttribute('href')).toBe(
+      'https://app.kmb.hk/app1933/Route/route_notice_record/1.pdf'
+    )
   })
 
   it('loads route stops when upstream serviceType is numeric', async () => {

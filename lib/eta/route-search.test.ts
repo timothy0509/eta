@@ -7,11 +7,13 @@ import {
   buildRouteSearchIndex,
   compareRouteVariants,
   countRoutesByStopName,
+  directionPairKey,
   getKeyStops,
   normalizeRouteQuery,
   operatorCounts,
   pickCanonicalVariant,
   resolveKeyStopCount,
+  routeDirectionArrowFor,
   searchRouteIndex,
 } from '@/lib/eta/route-search'
 
@@ -490,6 +492,41 @@ describe('compareRouteVariants', () => {
         .map((v) => v.bound)
         .sort()
     ).toEqual(['I', 'inbound'])
+  })
+})
+
+describe('routeDirectionArrowFor', () => {
+  it('uses the bidirectional arrow only when the reverse journey exists', () => {
+    const directions = [
+      directionPairKey('Tsing Yi (Cheung Hang Estate)', 'Yau Tong'),
+      directionPairKey('Yau Tong', 'Tsing Yi (Cheung Hang Estate)'),
+      directionPairKey('Hong Cheung House, Cheung Hong Estate', 'Yau Tong'),
+    ]
+    expect(routeDirectionArrowFor('Tsing Yi (Cheung Hang Estate)', 'Yau Tong', directions)).toBe(
+      '↔'
+    )
+    expect(
+      routeDirectionArrowFor('Hong Cheung House, Cheung Hong Estate', 'Yau Tong', directions)
+    ).toBe('→')
+    expect(
+      routeDirectionArrowFor('Yau Tong', 'Hong Cheung House, Cheung Hong Estate', directions)
+    ).toBe('→')
+  })
+
+  it('matches joint-operator punctuation and spacing variants in reverse pairs', () => {
+    const directions = [
+      directionPairKey('HAPPY VALLEY RACE COURSE', 'CENTRAL'),
+      directionPairKey('Central', 'Happy Valley Racecourse'),
+    ]
+    expect(routeDirectionArrowFor('Happy Valley Racecourse', 'CENTRAL', directions)).toBe('↔')
+  })
+
+  it('uses the one-way arrow for missing endpoints, one-way routes, or circular pairs', () => {
+    expect(routeDirectionArrowFor('A', 'B', [])).toBe('→')
+    expect(routeDirectionArrowFor('', 'B', [directionPairKey('', 'B')])).toBe('→')
+    expect(
+      routeDirectionArrowFor('Central', 'Central', [directionPairKey('Central', 'Central')])
+    ).toBe('→')
   })
 })
 

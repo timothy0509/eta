@@ -12,7 +12,7 @@ import { useTranslations } from '@/lib/eta/i18n'
 import { formatOperatorLabel } from '@/lib/eta/operator-label'
 import { getOperatorStripBackground } from '@/lib/eta/operator-colors'
 import { pickLang } from '@/lib/eta/pick-lang'
-import { getKeyStops } from '@/lib/eta/route-search'
+import { getKeyStops, routeDirectionArrowFor } from '@/lib/eta/route-search'
 import type { RouteMatchReason, RouteSearchEntry } from '@/lib/eta/route-search'
 import type { KmbStopSearchItem, UiLanguage } from '@/lib/eta/types'
 import { cn } from '@/lib/utils'
@@ -60,7 +60,11 @@ export function RouteResultCard({
   const operators = entry.operators.length > 0 ? entry.operators : [entry.co]
   const operatorColor = getOperatorStripBackground(operators, entry.co)
   const operatorName = operators.map((op) => formatOperatorLabel(op, lang)).join(' + ')
-  const directionArrow = entry.directions.length > 1 ? '↔' : '→'
+  const directionArrow = routeDirectionArrowFor(
+    entry.origin.en,
+    entry.destination.en,
+    entry.directions
+  )
   const routeTitle = `${origin} ${directionArrow} ${destination}`
 
   return (

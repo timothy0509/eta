@@ -797,6 +797,45 @@ describe('computeRouteVariantStopNotes', () => {
     })
   })
 
+  it('uses the name fallback for B1 style repeated stops with different ids', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('T1', 'Tin Tsz Bus Terminus', '天慈總站'),
+      stopInfo('T2', 'Tin Tsz Bus Terminus', '天慈總站'),
+      stopInfo('Y1', 'Yiu Shing House', '耀盛樓'),
+      stopInfo('Y2', 'Yiu Shing House', '耀盛樓'),
+      stopInfo('N1', 'Normal Only', '正常獨有'),
+      stopInfo('X1', 'Kenswood Court', '景湖居'),
+      stopInfo('X2', 'Lynwood Court', '麗湖居'),
+      stopInfo('S1', 'Shared One', '共用一'),
+      stopInfo('S2', 'Shared Two', '共用二'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'special', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['T1', 'Y1', 'N1', 'S1', 'S2']),
+      ...rowsForService('2', ['T2', 'X1', 'X2', 'Y2', 'S1', 'S2']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'via',
+      stops: ['Kenswood Court', 'Lynwood Court'],
+      total: 2,
+      skipped: {
+        stops: ['Normal Only'],
+        total: 1,
+      },
+    })
+  })
+
   it('combines an origin change with the added stop after a mid-route diversion', () => {
     const variants = [
       variant({ key: 'normal' }),
@@ -862,6 +901,107 @@ describe('computeRouteVariantStopNotes', () => {
       stops: ['Special Origin'],
       total: 1,
     })
+  })
+
+  it('keeps skipped stops when a circular return leg serves the same place name', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('A', 'Origin', '起點'),
+      stopInfo('B', 'Shared Place B', '相同地點乙'),
+      stopInfo('C', 'Shared Place C', '相同地點丙'),
+      stopInfo('D', 'Skipped Place D', '略過地點丁'),
+      stopInfo('B2', 'Shared Place B', '相同地點乙'),
+      stopInfo('C2', 'Shared Place C', '相同地點丙'),
+      stopInfo('Z', 'Added Place Z', '新增地點丙'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'special', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['A', 'B', 'C', 'D', 'B2', 'C2', 'A']),
+      ...rowsForService('2', ['A', 'Z', 'B2', 'C2', 'A']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'skips',
+      stops: ['Shared Place B', 'Shared Place C'],
+      total: 3,
+    })
+  })
+
+  it('does not add an origin when the first stop matches despite a different endpoint label', () => {
+    const variants = [
+      variant({
+        key: 'normal',
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+      }),
+      variant({
+        key: 'special',
+        serviceType: '2',
+        gtfsId: '1000462',
+        origin: { en: 'Yau Tong (via Something)', tc: '油塘 (經某處)', sc: '油塘 (经某处)' },
+      }),
+    ]
+    const stops = [
+      ...rowsForService('1', NORMAL_STOPS),
+      ...rowsForService('2', ['001792', '001725', '001844', '003550', '001837']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById: STOPS_BY_ID,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toEqual({
+      kind: 'via',
+      stops: ['Cathay Pacific City'],
+      total: 1,
+    })
+  })
+
+  it('does not reuse a sibling special to invent an origin when the normal starts at the same stop', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('A1', 'Normal Origin', '正常起點'),
+      stopInfo('S1', 'Normal Middle', '正常中途'),
+      stopInfo('S2', 'Normal Destination', '正常終點'),
+      stopInfo('X1', 'Extra One', '新增一'),
+      stopInfo('X2', 'Extra Two', '新增二'),
+      stopInfo('T1', 'Special Destination', '特別終點'),
+      stopInfo('B1', 'Other Special Origin', '其他特別起點'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'special', serviceType: '2', gtfsId: '1000462' }),
+      variant({
+        key: 'sibling',
+        serviceType: '3',
+        gtfsId: '1000460',
+        origin: { en: 'Other Special Origin', tc: '其他特別起點', sc: '其他特别起点' },
+      }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['A1', 'S1', 'S2']),
+      ...rowsForService('2', ['A1', 'X1', 'X2', 'T1']),
+      ...rowsForService('3', ['B1', 'X1', 'X2', 'T1']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special')).toBeUndefined()
   })
 
   it('caches derived notes by route data, variants, stop map and language', () => {

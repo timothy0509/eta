@@ -24,6 +24,11 @@ export type RouteNotice = {
 
 const KMB_ROUTE_NOTICES_UPSTREAM = 'https://app.kmb.hk/app1933/init_notice.php?route='
 
+// Notice links come from the KMB/LWB notice feed. Keep them on company hosts
+// so a malformed or tampered upstream row cannot present an off-site link as
+// an official notice.
+const ALLOWED_NOTICE_HOSTS = new Set(['app.kmb.hk', 'kmb.hk', 'www.kmb.hk', 'lwb.hk', 'www.lwb.hk'])
+
 export function normalizeRouteNoticeCompany(value: unknown): RouteNoticeCompany | null {
   const normalized = String(value ?? '')
     .trim()
@@ -87,7 +92,10 @@ function sanitizeNoticeUrl(value: unknown): string {
   if (!raw) return ''
   try {
     const url = new URL(raw)
-    return url.protocol === 'https:' ? url.toString() : ''
+    if (url.protocol !== 'https:' || !ALLOWED_NOTICE_HOSTS.has(url.hostname.toLowerCase())) {
+      return ''
+    }
+    return url.toString()
   } catch {
     return ''
   }
@@ -181,7 +189,8 @@ export async function fetchRouteNotices(
     buildRouteNoticesProxyUrl({ company: params.company, route }),
     {
       signal: options?.signal,
-      timeoutMs: 8_000,
+      timeoutMs: 9_000,
+      retries: 0,
     }
   )
   return parseRouteNoticesPayload(payload)

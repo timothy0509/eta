@@ -84,6 +84,11 @@ describe('parseKmbRouteNoticesPayload', () => {
           url: 'javascript:alert(1)',
         },
         {
+          index: 'off-domain',
+          en: 'Off domain link',
+          url: 'https://example.com/fake-notice.pdf',
+        },
+        {
           index: 'LCK2611-006',
           en: 'Duplicate index',
           url: 'https://app.kmb.hk/duplicate.pdf',
@@ -114,6 +119,11 @@ describe('parseKmbRouteNoticesPayload', () => {
           tc: 'Notice without safe link',
           sc: 'Notice without safe link',
         },
+        url: '',
+      },
+      {
+        id: 'off-domain',
+        title: { en: 'Off domain link', tc: 'Off domain link', sc: 'Off domain link' },
         url: '',
       },
     ])

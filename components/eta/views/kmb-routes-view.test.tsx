@@ -287,7 +287,7 @@ describe('KmbRoutesView auto-refresh', () => {
     await settle()
 
     fireEvent.click(screen.getByRole('button', { name: 'Route details' }))
-    fireEvent.mouseDown(screen.getByRole('tab', { name: /Notices/ }), { button: 0 })
+    fireEvent.click(screen.getByRole('tab', { name: /Notices/ }))
     await act(async () => {
       await Promise.resolve()
     })

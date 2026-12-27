@@ -70,6 +70,23 @@ describe('GET /route-notices', () => {
     })
   })
 
+  it('caches repeated requests for the same route', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ list: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+    )
+
+    const first = await GET(request('?company=kmb&route=N216'))
+    const second = await GET(request('?company=kmb&route=N216'))
+
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
   it('returns 502 when the upstream notice feed fails', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('upstream down'))
     const response = await GET(request('?company=kmb&route=1A'))

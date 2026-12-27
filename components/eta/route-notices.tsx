@@ -86,9 +86,9 @@ export function RouteNotices({
           return (
             <li
               key={notice.id}
-              className="text-on-surface bg-surface-container m3-body-md flex items-start gap-2.5 rounded-2xl px-3 py-2.5"
+              className="text-on-surface bg-surface-container m3-body-md flex min-h-[48px] items-center gap-2.5 rounded-2xl px-3 py-2.5"
             >
-              <Megaphone className="text-primary mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <Megaphone className="text-primary h-4 w-4 shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 break-words">{title}</span>
             </li>
           )
@@ -100,14 +100,11 @@ export function RouteNotices({
               target="_blank"
               rel="noopener noreferrer"
               title={title}
-              className="text-on-surface bg-surface-container hover:bg-surface-container-high focus-visible:ring-primary/40 m3-body-md ui-press flex min-h-[48px] items-start gap-2.5 rounded-2xl px-3 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+              className="text-on-surface bg-surface-container hover:bg-surface-container-high focus-visible:ring-primary/40 m3-body-md ui-press flex min-h-[48px] items-center gap-2.5 rounded-2xl px-3 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
             >
-              <Megaphone className="text-primary mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <Megaphone className="text-primary h-4 w-4 shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 break-words">{title}</span>
-              <ExternalLink
-                className="text-on-surface-variant mt-0.5 h-3.5 w-3.5 shrink-0"
-                aria-hidden
-              />
+              <ExternalLink className="text-on-surface-variant h-3.5 w-3.5 shrink-0" aria-hidden />
             </a>
           </li>
         )

@@ -636,10 +636,12 @@ describe('RouteControlBar', () => {
 
     expect(getByRole('tab', { name: /Timetable/ })).not.toBeNull()
     expect(getByRole('tab', { name: /Notices/ })).not.toBeNull()
+    expect(getByRole('tab', { name: /Timetable/ }).className).toContain('text-on-primary')
+    expect(getByRole('tablist').querySelector('.ui-indicator-slide')).not.toBeNull()
     fireEvent.click(getByRole('button', { name: 'Save' }))
     expect(onSave).toHaveBeenCalledTimes(1)
 
-    fireEvent.mouseDown(getByRole('tab', { name: /Notices/ }), { button: 0 })
+    fireEvent.click(getByRole('tab', { name: /Notices/ }))
     const link = await findByRole('link', { name: /Bus Stop Temporary Relocation/ })
     expect(link.getAttribute('href')).toBe(NOTICE.url)
     unmount()

@@ -139,11 +139,11 @@ describe('computeRouteVariantStopNotes', () => {
       stops: ['Cathay Pacific City'],
       total: 1,
     })
-    expect(result.get('awe')).toEqual({ kind: 'via', stops: ['AsiaWorld-Expo'], total: 1 })
+    expect(result.get('awe')).toEqual({ kind: 'via', stops: ['AsiaWorld-Expo'], total: 2 })
     expect(result.get('both')).toEqual({
       kind: 'via',
       stops: ['Cathay Pacific City', 'AsiaWorld-Expo'],
-      total: 2,
+      total: 3,
     })
   })
 
@@ -175,7 +175,7 @@ describe('computeRouteVariantStopNotes', () => {
     expect(result.get('both')).toEqual({
       kind: 'via',
       stops: ['國泰城', '亞洲國際博覽館'],
-      total: 2,
+      total: 3,
     })
   })
 
@@ -498,7 +498,7 @@ describe('computeRouteVariantStopNotes', () => {
     expect(result.get('special')).toBeUndefined()
   })
 
-  it('clusters nearby skipped stops like added stops', () => {
+  it('names the top two skipped stops while keeping the full skipped total', () => {
     const variants = [
       variant({ key: 'normal' }),
       variant({ key: 'express', serviceType: '2', gtfsId: '1000462' }),
@@ -506,6 +506,15 @@ describe('computeRouteVariantStopNotes', () => {
     const routeStops = [
       ...rowsForService('1', ['001792', '001725', '002672', '003304', '001837']),
       ...rowsForService('2', ['001792', '001837']),
+      ...['002672', '003304'].map((stopId, index) => ({
+        co: 'ctb',
+        route: 'E11',
+        bound: 'O',
+        serviceType: '1',
+        gtfsId: '',
+        seq: index + 1,
+        stopId,
+      })),
     ]
 
     const result = computeRouteVariantStopNotes({
@@ -518,6 +527,30 @@ describe('computeRouteVariantStopNotes', () => {
     expect(result.get('express')).toEqual({
       kind: 'skips',
       stops: ['Tung Chung', 'AsiaWorld-Expo'],
+      total: 3,
+    })
+  })
+
+  it('names both nearby skipped stops when only two stops are skipped', () => {
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'express', serviceType: '2', gtfsId: '1000462' }),
+    ]
+    const routeStops = [
+      ...rowsForService('1', ['001792', '002672', '003304', '001837']),
+      ...rowsForService('2', ['001792', '001837']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops,
+      stopsById: STOPS_BY_ID,
+      lang: 'en',
+    })
+
+    expect(result.get('express')).toEqual({
+      kind: 'skips',
+      stops: ['AsiaWorld-Expo', 'Hong Kong SkyCity Marriott Hotel'],
       total: 2,
     })
   })
@@ -637,7 +670,97 @@ describe('computeRouteVariantStopNotes', () => {
     })
   })
 
-  it('does not treat a mid-route diversion as an origin-only change', () => {
+  it('reports a later start together with a stop skipped after it', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('S1', 'Stop One', '站一'),
+      stopInfo('S2', 'Stop Two', '站二'),
+      stopInfo('S3', 'Stop Three', '站三'),
+      stopInfo('S4', 'Stop Four', '站四'),
+      stopInfo('S5', 'Stop Five', '站五'),
+      stopInfo('S6', 'Stop Six', '站六'),
+      stopInfo('S7', 'Stop Seven', '站七'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({
+        key: 'later-skip',
+        serviceType: '2',
+        gtfsId: '1000462',
+        origin: { en: 'Late Origin', tc: '後起點', sc: '后起点' },
+      }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7']),
+      ...rowsForService('2', ['S3', 'S4', 'S6', 'S7']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('later-skip')).toEqual({
+      kind: 'skips',
+      origin: 'Late Origin',
+      stops: ['Stop Five'],
+      total: 1,
+    })
+  })
+
+  it('keeps an exclusive start but includes the skipped-stop characteristics of the baseline', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('N0', 'Normal Origin', '正常起點'),
+      stopInfo('C', 'Stop C', '站 C'),
+      stopInfo('D', 'Stop D', '站 D'),
+      stopInfo('E', 'Stop E', '站 E'),
+      stopInfo('F', 'Stop F', '站 F'),
+      stopInfo('K', 'Skipped One', '略過一'),
+      stopInfo('L', 'Skipped Two', '略過二'),
+      stopInfo('X', 'Special Via', '特別途經'),
+      stopInfo('J', 'Join Stop', '匯合站'),
+      stopInfo('T1', 'Terminus', '總站'),
+      stopInfo('X0', 'Lohas Park Station', '康城站'),
+      stopInfo('X1', 'Exclusive Stop', '獨有站'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({ key: 'special-2', serviceType: '2', gtfsId: '1000462' }),
+      variant({
+        key: 'special-3',
+        serviceType: '3',
+        gtfsId: '1000460',
+        origin: { en: 'Lohas Park Station', tc: '康城站', sc: '康城站' },
+      }),
+    ]
+    const stops = [
+      ...rowsForService('1', ['N0', 'C', 'D', 'E', 'F', 'K', 'L', 'J', 'T1']),
+      ...rowsForService('2', ['N0', 'C', 'D', 'E', 'F', 'X', 'J', 'T1']),
+      ...rowsForService('3', ['X0', 'X1', 'C', 'D', 'E', 'F', 'X', 'J', 'T1']),
+    ]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('special-2')).toEqual({
+      kind: 'skips',
+      stops: ['Skipped One', 'Skipped Two'],
+      total: 2,
+    })
+    expect(result.get('special-3')).toEqual({
+      kind: 'skips',
+      origin: 'Lohas Park Station',
+      stops: ['Skipped One', 'Skipped Two'],
+      total: 2,
+    })
+  })
+
+  it('combines an origin change with the added stop after a mid-route diversion', () => {
     const variants = [
       variant({ key: 'normal' }),
       variant({
@@ -659,7 +782,45 @@ describe('computeRouteVariantStopNotes', () => {
       lang: 'en',
     })
 
-    expect(result.get('detour')).toBeUndefined()
+    expect(result.get('detour')).toEqual({
+      kind: 'via',
+      origin: 'Cathay Pacific City',
+      stops: ['Hong Kong SkyCity Marriott Hotel'],
+      total: 1,
+    })
+  })
+
+  it('falls back to the origin when both origin and destination differ', () => {
+    const stopsById = new Map<string, KmbStopSearchItem>([
+      stopInfo('A1', 'Normal Origin', '正常起點'),
+      stopInfo('A2', 'Normal Middle', '正常中途'),
+      stopInfo('A3', 'Normal Destination', '正常總站'),
+      stopInfo('B1', 'Special Origin', '特別起點'),
+      stopInfo('B2', 'Special Destination', '特別總站'),
+    ])
+    const variants = [
+      variant({ key: 'normal' }),
+      variant({
+        key: 'both-different',
+        serviceType: '2',
+        gtfsId: '1000462',
+        origin: { en: 'Special Origin', tc: '特別起點', sc: '特别起点' },
+      }),
+    ]
+    const stops = [...rowsForService('1', ['A1', 'A2', 'A3']), ...rowsForService('2', ['B1', 'B2'])]
+
+    const result = computeRouteVariantStopNotes({
+      variants,
+      routeStops: stops,
+      stopsById,
+      lang: 'en',
+    })
+
+    expect(result.get('both-different')).toEqual({
+      kind: 'origin',
+      stops: ['Special Origin'],
+      total: 1,
+    })
   })
 
   it('caches derived notes by route data, variants, stop map and language', () => {

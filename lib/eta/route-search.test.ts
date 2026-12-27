@@ -7,11 +7,13 @@ import {
   buildRouteSearchIndex,
   compareRouteVariants,
   countRoutesByStopName,
+  directionPairKey,
   getKeyStops,
   normalizeRouteQuery,
   operatorCounts,
   pickCanonicalVariant,
   resolveKeyStopCount,
+  routeDirectionArrowFor,
   searchRouteIndex,
 } from '@/lib/eta/route-search'
 
@@ -490,6 +492,30 @@ describe('compareRouteVariants', () => {
         .map((v) => v.bound)
         .sort()
     ).toEqual(['I', 'inbound'])
+  })
+})
+
+describe('routeDirectionArrowFor', () => {
+  it('uses the bidirectional arrow only when the reverse journey exists', () => {
+    const directions = [
+      directionPairKey('Tsing Yi (Cheung Hang Estate)', 'Yau Tong'),
+      directionPairKey('Yau Tong', 'Tsing Yi (Cheung Hang Estate)'),
+      directionPairKey('Hong Cheung House, Cheung Hong Estate', 'Yau Tong'),
+    ]
+    expect(routeDirectionArrowFor('Tsing Yi (Cheung Hang Estate)', 'Yau Tong', directions)).toBe(
+      '↔'
+    )
+    expect(
+      routeDirectionArrowFor('Hong Cheung House, Cheung Hong Estate', 'Yau Tong', directions)
+    ).toBe('→')
+    expect(
+      routeDirectionArrowFor('Yau Tong', 'Hong Cheung House, Cheung Hong Estate', directions)
+    ).toBe('→')
+  })
+
+  it('uses the one-way arrow for missing endpoints or one-way routes', () => {
+    expect(routeDirectionArrowFor('A', 'B', [])).toBe('→')
+    expect(routeDirectionArrowFor('', 'B', [directionPairKey('', 'B')])).toBe('→')
   })
 })
 

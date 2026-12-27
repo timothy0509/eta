@@ -178,6 +178,34 @@ export function boundRank(bound: unknown): number {
   return 3
 }
 
+function directionEndpointKey(value: unknown): string {
+  return String(value ?? '')
+    .trim()
+    .toUpperCase()
+}
+
+/** Stable key for one ordered origin to destination pair. */
+export function directionPairKey(origin: unknown, destination: unknown): string {
+  return `${directionEndpointKey(origin)}|${directionEndpointKey(destination)}`
+}
+
+/**
+ * Show the bidirectional arrow only when the displayed pair also has a
+ * reverse journey. A later-start special from A to B stays one-way even when
+ * the route's normal inbound service runs from B to a different origin.
+ */
+export function routeDirectionArrowFor(
+  origin: unknown,
+  destination: unknown,
+  directions: Iterable<string>
+): '↔' | '→' {
+  if (!directionEndpointKey(origin) || !directionEndpointKey(destination)) return '→'
+  const pairs = directions instanceof Set ? directions : new Set(directions)
+  const forward = directionPairKey(origin, destination)
+  const reverse = directionPairKey(destination, origin)
+  return pairs.has(forward) && pairs.has(reverse) ? '↔' : '→'
+}
+
 /** Rank a service type so the normal timetable (1) sorts before specials. */
 export function serviceTypeRank(serviceType: unknown): number {
   return String(serviceType ?? '') === '1' ? 0 : 1
@@ -454,12 +482,7 @@ function* buildRouteSearchIndexSteps(
     // direction with opposite bounds; sorting the pair would collapse the
     // two travel directions into one. Ordered pairs handle both.
     const directions = Array.from(
-      new Set(
-        variants.map(
-          (v) =>
-            `${String(v.origin.en ?? '').toUpperCase()}|${String(v.destination.en ?? '').toUpperCase()}`
-        )
-      )
+      new Set(variants.map((v) => directionPairKey(v.origin.en, v.destination.en)))
     )
 
     const altNameSeen = new Set<string>()

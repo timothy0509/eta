@@ -241,6 +241,71 @@ describe('RouteVariantSelect', () => {
     unmount()
   })
 
+  it('renders a later start combined with skipped stops', () => {
+    const options: RouteControlOption[] = [
+      {
+        key: 'kmb|X42C|O|1',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '1',
+        operators: ['kmb'],
+        origin: { en: 'Tsing Yi (Cheung Hang Estate)', tc: '青衣(長亨邨)', sc: '青衣(长亨邨)' },
+        destination: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+      },
+      {
+        key: 'kmb|X42C|O|2',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '2',
+        operators: ['kmb'],
+        origin: { en: 'Hong Cheung House', tc: '長康邨康祥樓', sc: '长康邨康祥楼' },
+        destination: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+        stopNote: {
+          kind: 'skips',
+          origin: 'Hong Cheung House',
+          stops: ['Ching Fu Court'],
+          total: 1,
+        },
+      },
+    ]
+
+    const en = render(
+      <RouteVariantSelect
+        lang="en"
+        options={options}
+        currentKey={options[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(en.getByRole('button', { name: /Outbound Yau Tong/ }))
+    expect(en.getByText('Departs from Hong Cheung House, skips Ching Fu Court')).not.toBeNull()
+    en.unmount()
+
+    const tcOptions = options.map((option) =>
+      option.stopNote
+        ? {
+            ...option,
+            stopNote: {
+              ...option.stopNote,
+              origin: '長康邨康祥樓',
+              stops: ['青富苑'],
+            },
+          }
+        : option
+    )
+    const tc = render(
+      <RouteVariantSelect
+        lang="tc"
+        options={tcOptions}
+        currentKey={tcOptions[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(tc.getByRole('button', { name: /去程 油塘/ }))
+    expect(tc.getByText('由長康邨康祥樓開出，不經青富苑')).not.toBeNull()
+    tc.unmount()
+  })
+
   it('renders the remaining stop count in tc and sc overflow labels', () => {
     const options: RouteControlOption[] = [
       {

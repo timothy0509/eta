@@ -223,6 +223,26 @@ const kmb: Record<string, TranslationEntry> = {
   via: { en: 'Via', tc: '途經', sc: '途经' },
   viaStops: { en: 'Via {stops}', tc: '途經{stops}', sc: '途经{stops}' },
   departsFrom: { en: 'Departs from {stop}', tc: '由{stop}開出', sc: '由{stop}开出' },
+  departsFromVia: {
+    en: 'Departs from {origin}, via {stops}',
+    tc: '由{origin}開出，途經{stops}',
+    sc: '由{origin}开出，途经{stops}',
+  },
+  departsFromViaMore: {
+    en: 'Departs from {origin}, via {stops} plus {count} more',
+    tc: '由{origin}開出，途經{stops}等共 {total} 個車站',
+    sc: '由{origin}开出，途经{stops}等共 {total} 个车站',
+  },
+  departsFromSkips: {
+    en: 'Departs from {origin}, skips {stops}',
+    tc: '由{origin}開出，不經{stops}',
+    sc: '由{origin}开出，不经{stops}',
+  },
+  departsFromSkipsMore: {
+    en: 'Departs from {origin}, skips {stops} plus {count} more',
+    tc: '由{origin}開出，不經{stops}等共 {total} 個車站',
+    sc: '由{origin}开出，不经{stops}等共 {total} 个车站',
+  },
   viaStopsMore: {
     en: 'Via {stops} plus {count} more',
     tc: '途經{stops}等共 {total} 個車站',

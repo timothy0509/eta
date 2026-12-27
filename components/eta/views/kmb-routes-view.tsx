@@ -90,9 +90,11 @@ import { getReadableForeground } from '@/lib/ui/color'
 import {
   compareRouteVariants,
   countRoutesByStopName,
+  directionPairKey,
   loadRouteFuseIndex,
   operatorCounts,
   pickCanonicalVariant,
+  routeDirectionArrowFor,
   searchRouteIndex,
   type RouteFuseInstance,
 } from '@/lib/eta/route-search'
@@ -1537,24 +1539,13 @@ export function KmbRoutesView({
     return out
   }, [routes, selectedRouteKey, jointRouteInfoOperator, routeStopsAll, stopsById, lang])
 
-  // One arrow rule for both layouts: two-way only when the selected
-  // route serves more than one ordered OD pair. Matches the search
-  // `directions` rule so the card and the drilldown agree.
-  const routeDirectionArrow = React.useMemo(() => {
-    const pairs = new Set(
-      variantsForRoute.map(
-        (v) =>
-          `${String(v.origin.en ?? '')
-            .trim()
-            .toLowerCase()
-            .replace(/[^\p{L}\p{N}]+/gu, '')}|${String(v.destination.en ?? '')
-            .trim()
-            .toLowerCase()
-            .replace(/[^\p{L}\p{N}]+/gu, '')}`
-      )
-    )
-    return pairs.size > 1 ? '↔' : '→'
-  }, [variantsForRoute])
+  // One arrow rule for both layouts: bidirectional only when the selected
+  // pair has a matching reverse journey. A special starting at a different
+  // stop stays one-way even when the route's normal inbound runs elsewhere.
+  const routeDirectionKeys = React.useMemo(
+    () => new Set(variantsForRoute.map((v) => directionPairKey(v.origin.en, v.destination.en))),
+    [variantsForRoute]
+  )
 
   // Merged joint variants need no operator tag, but rows missing their
   // `jointVariantKey` (stale cache) would render identical variant buttons
@@ -1585,6 +1576,14 @@ export function KmbRoutesView({
     }
     return variantsForRoute[0] ?? null
   }, [selectedRouteKey, selectedVariant, variantsForRoute])
+
+  const routeDirectionArrow = currentVariant
+    ? routeDirectionArrowFor(
+        currentVariant.origin.en,
+        currentVariant.destination.en,
+        routeDirectionKeys
+      )
+    : '→'
 
   // Fare display state lives here (not in the stop list) so the compact
   // header toggle and the list read and write the same mode. Entries are

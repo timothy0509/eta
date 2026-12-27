@@ -7,21 +7,32 @@ import { getScheduleForVariant } from '@/lib/eta/headway/lookup'
 import type { HeadwayIndex, ScheduledFallback } from '@/lib/eta/headway/types'
 import { useTickingNow } from '@/lib/eta/use-ticking-now'
 
-/** Load the headway index once; returns null until loaded or on failure. */
-export function useHeadwayIndex(): HeadwayIndex | null {
-  const [index, setIndex] = React.useState<HeadwayIndex | null>(null)
+/**
+ * Load the headway index once. `loaded` distinguishes still-loading from a
+ * finished load that failed or returned malformed data.
+ */
+export function useHeadwayIndexState(): { index: HeadwayIndex | null; loaded: boolean } {
+  const [state, setState] = React.useState<{ index: HeadwayIndex | null; loaded: boolean }>({
+    index: null,
+    loaded: false,
+  })
 
   React.useEffect(() => {
     let cancelled = false
     void loadHeadwayIndex().then((loaded) => {
-      if (!cancelled) setIndex(loaded)
+      if (!cancelled) setState({ index: loaded, loaded: true })
     })
     return () => {
       cancelled = true
     }
   }, [])
 
-  return index
+  return state
+}
+
+/** Load the headway index once; returns null until loaded or on failure. */
+export function useHeadwayIndex(): HeadwayIndex | null {
+  return useHeadwayIndexState().index
 }
 
 function minuteOf(timestamp: number): number {

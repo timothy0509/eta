@@ -14,6 +14,7 @@ import * as React from 'react'
 
 import type { SubView, TransportMode, UiLanguage } from '@/lib/eta/types'
 import { useTranslations } from '@/lib/eta/i18n'
+import { useSlidingIndicator } from '@/lib/eta/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 
 const MODES: Array<{
@@ -64,47 +65,6 @@ function preloadTransitMap(): void {
   import('@/components/eta/transit-map').catch(() => {
     mapPreloadStarted = false
   })
-}
-// Sliding pill shared by the transport switcher and the section navs.
-// Measures the active button relative to its container and moves a single
-// absolute indicator with a spring transition.
-function useSlidingIndicator<T extends HTMLElement>(activeId: string, extraKey: string) {
-  const containerRef = React.useRef<T | null>(null)
-  const buttonRefs = React.useRef(new Map<string, HTMLButtonElement>())
-  const [indicator, setIndicator] = React.useState({ x: 0, y: 0, w: 0, h: 0, ready: false })
-
-  const measure = React.useCallback(() => {
-    const container = containerRef.current
-    const activeButton = buttonRefs.current.get(activeId)
-    if (!container || !activeButton) return
-    const containerRect = container.getBoundingClientRect()
-    const rect = activeButton.getBoundingClientRect()
-    // Hidden navs (SideRail on mobile, BottomNav on desktop) measure at
-    // zero size. Stay unready until visible so the pill never flashes at 0.
-    if (rect.width === 0 && rect.height === 0) return
-    setIndicator({
-      x: rect.left - containerRect.left,
-      y: rect.top - containerRect.top,
-      w: rect.width,
-      h: rect.height,
-      ready: true,
-    })
-  }, [activeId])
-
-  React.useLayoutEffect(() => {
-    measure()
-  }, [measure, extraKey])
-
-  React.useEffect(() => {
-    const container = containerRef.current
-    if (!container || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => measure())
-    observer.observe(container)
-    for (const button of buttonRefs.current.values()) observer.observe(button)
-    return () => observer.disconnect()
-  }, [measure])
-
-  return { containerRef, buttonRefs, indicator }
 }
 
 type TopAppBarProps = {

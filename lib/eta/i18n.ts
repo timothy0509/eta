@@ -258,6 +258,8 @@ const kmb: Record<string, TranslationEntry> = {
   loadMore: { en: 'Load more', tc: '載入更多', sc: '载入更多' },
   stops: { en: 'stops', tc: '個車站', sc: '个车站' },
   routeStops: { en: 'Route stops', tc: '路線車站', sc: '路线车站' },
+  notices: { en: 'Notices', tc: '通告', sc: '通告' },
+  noNotices: { en: 'No route notices', tc: '暫無路線通告', sc: '暂无路线通告' },
   fareDisplay: { en: 'Fare display', tc: '車費顯示', sc: '车费显示' },
   fareSections: { en: 'Fare sections', tc: '分段車費', sc: '分段车费' },
   fareByStop: { en: 'By boarding stop', tc: '按上車站', sc: '按上车点' },

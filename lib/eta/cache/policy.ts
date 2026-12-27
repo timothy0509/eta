@@ -29,6 +29,10 @@ export const CACHE_POLICIES = {
   },
   etaDb: { ttlMs: 24 * 60 * 60 * 1000, persist: true },
   kmbStaticList: { ttlMs: 24 * 60 * 60 * 1000, persist: true },
+  // Route notices change a few times a day, not every minute. The proxy
+  // caches upstream reads per route so repeat opens and route switching do
+  // not hammer the KMB notice endpoint.
+  routeNotices: { ttlMs: 5 * 60 * 1000, maxStaleMs: 10 * 60 * 1000, persist: false },
   kmbRouteGeometry: {
     ttlMs: 30 * 24 * 60 * 60 * 1000,
     maxStaleMs: 90 * 24 * 60 * 60 * 1000,

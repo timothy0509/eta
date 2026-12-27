@@ -513,9 +513,20 @@ describe('routeDirectionArrowFor', () => {
     ).toBe('→')
   })
 
-  it('uses the one-way arrow for missing endpoints or one-way routes', () => {
+  it('matches joint-operator punctuation and spacing variants in reverse pairs', () => {
+    const directions = [
+      directionPairKey('HAPPY VALLEY RACE COURSE', 'CENTRAL'),
+      directionPairKey('Central', 'Happy Valley Racecourse'),
+    ]
+    expect(routeDirectionArrowFor('Happy Valley Racecourse', 'CENTRAL', directions)).toBe('↔')
+  })
+
+  it('uses the one-way arrow for missing endpoints, one-way routes, or circular pairs', () => {
     expect(routeDirectionArrowFor('A', 'B', [])).toBe('→')
     expect(routeDirectionArrowFor('', 'B', [directionPairKey('', 'B')])).toBe('→')
+    expect(
+      routeDirectionArrowFor('Central', 'Central', [directionPairKey('Central', 'Central')])
+    ).toBe('→')
   })
 })
 

@@ -306,6 +306,112 @@ describe('RouteVariantSelect', () => {
     tc.unmount()
   })
 
+  it('renders origin plus via and overflow counts in en and tc', () => {
+    const options: RouteControlOption[] = [
+      {
+        key: 'kmb|14D|O|1',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '1',
+        operators: ['kmb'],
+        origin: { en: 'Yau Tong', tc: '油塘', sc: '油塘' },
+        destination: { en: 'Choi Hung', tc: '彩虹', sc: '彩虹' },
+      },
+      {
+        key: 'kmb|14D|O|2',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '2',
+        operators: ['kmb'],
+        origin: { en: 'Hong Cheung House', tc: '長康邨康祥樓', sc: '长康邨康祥楼' },
+        destination: { en: 'Choi Hung', tc: '彩虹', sc: '彩虹' },
+        stopNote: {
+          kind: 'via',
+          origin: 'Hong Cheung House',
+          stops: ['Cathay Pacific City'],
+          total: 1,
+        },
+      },
+      {
+        key: 'kmb|14D|O|3',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '3',
+        operators: ['kmb'],
+        origin: { en: 'Park Central', tc: '將軍澳中心', sc: '将军澳中心' },
+        destination: { en: 'Choi Hung', tc: '彩虹', sc: '彩虹' },
+        stopNote: {
+          kind: 'via',
+          origin: 'Park Central',
+          stops: ['Stop A', 'Stop B'],
+          total: 5,
+        },
+      },
+      {
+        key: 'kmb|14D|O|4',
+        co: 'kmb',
+        bound: 'O',
+        serviceType: '4',
+        operators: ['kmb'],
+        origin: { en: 'Park Central', tc: '將軍澳中心', sc: '将军澳中心' },
+        destination: { en: 'Choi Hung', tc: '彩虹', sc: '彩虹' },
+        stopNote: {
+          kind: 'skips',
+          origin: 'Park Central',
+          stops: ['Stop C', 'Stop D'],
+          total: 4,
+        },
+      },
+    ]
+
+    const en = render(
+      <RouteVariantSelect
+        lang="en"
+        options={options}
+        currentKey={options[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(en.getByRole('button', { name: /Outbound Choi Hung/ }))
+    expect(en.getByText('Departs from Hong Cheung House, via Cathay Pacific City')).not.toBeNull()
+    expect(
+      en.getByText('Departs from Park Central, via Stop A and Stop B plus 3 more')
+    ).not.toBeNull()
+    expect(
+      en.getByText('Departs from Park Central, skips Stop C and Stop D plus 2 more')
+    ).not.toBeNull()
+    en.unmount()
+
+    const tcOptions = options.map((option) =>
+      option.stopNote
+        ? {
+            ...option,
+            stopNote: {
+              ...option.stopNote,
+              origin:
+                option.stopNote.origin === 'Hong Cheung House' ? '長康邨康祥樓' : '將軍澳中心',
+              stops: option.stopNote.stops.map((stop) =>
+                stop === 'Cathay Pacific City' ? '國泰城' : stop
+              ),
+            },
+          }
+        : option
+    )
+    const tc = render(
+      <RouteVariantSelect
+        lang="tc"
+        options={tcOptions}
+        currentKey={tcOptions[0]!.key}
+        onSelect={() => {}}
+      />
+    )
+    fireEvent.click(tc.getByRole('button', { name: /去程 彩虹/ }))
+    expect(tc.getByText('由長康邨康祥樓開出，途經國泰城')).not.toBeNull()
+    expect(tc.getByText('由將軍澳中心開出，途經Stop A及Stop B等共 5 個車站')).not.toBeNull()
+    expect(tc.getByText('由將軍澳中心開出，不經Stop C及Stop D等共 4 個車站')).not.toBeNull()
+    tc.unmount()
+  })
+
   it('renders the remaining stop count in tc and sc overflow labels', () => {
     const options: RouteControlOption[] = [
       {

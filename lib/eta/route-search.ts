@@ -181,7 +181,8 @@ export function boundRank(bound: unknown): number {
 function directionEndpointKey(value: unknown): string {
   return String(value ?? '')
     .trim()
-    .toUpperCase()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '')
 }
 
 /** Stable key for one ordered origin to destination pair. */
@@ -199,10 +200,12 @@ export function routeDirectionArrowFor(
   destination: unknown,
   directions: Iterable<string>
 ): '↔' | '→' {
-  if (!directionEndpointKey(origin) || !directionEndpointKey(destination)) return '→'
+  const originKey = directionEndpointKey(origin)
+  const destinationKey = directionEndpointKey(destination)
+  if (!originKey || !destinationKey || originKey === destinationKey) return '→'
   const pairs = directions instanceof Set ? directions : new Set(directions)
-  const forward = directionPairKey(origin, destination)
-  const reverse = directionPairKey(destination, origin)
+  const forward = `${originKey}|${destinationKey}`
+  const reverse = `${destinationKey}|${originKey}`
   return pairs.has(forward) && pairs.has(reverse) ? '↔' : '→'
 }
 

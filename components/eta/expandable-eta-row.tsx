@@ -84,7 +84,10 @@ export function ExpandableEtaRow({
   React.useLayoutEffect(() => {
     const previousExpanded = prevExpandedRef.current
     prevExpandedRef.current = expanded
-    if (!animateFlip) return
+    if (!animateFlip) {
+      if (panelRef.current) panelRef.current.style.transition = ''
+      return
+    }
     const isSwap = animateFlip === 'swap'
     if (previousExpanded === expanded) {
       if (isSwap && !cleanupRef.current && surfaceRef.current) {
@@ -139,7 +142,6 @@ export function ExpandableEtaRow({
     if (isSwap) {
       const previousHeight = lastHeightRef.current
       if (previousHeight === null) {
-        panel.style.transition = ''
         inner.style.transition = ''
         return
       }
@@ -194,7 +196,6 @@ export function ExpandableEtaRow({
       }
       const delta = expandedHeight - collapsedHeight
       if (delta <= 0.5) {
-        panel.style.transition = ''
         panel.style.gridTemplateRows = ''
         inner.style.transition = ''
         return
@@ -276,7 +277,9 @@ export function ExpandableEtaRow({
       surface.style.clipPath = ''
       surface.style.willChange = ''
       surface.style.minHeight = ''
-      panel.style.transition = ''
+      // Keep the panel transition suppressed: clearing it in the same style
+      // flush as gridTemplateRows would start a second CSS grid-row transition
+      // on collapse after the WAAPI clip animation has already finished.
       panel.style.gridTemplateRows = ''
       inner.style.transition = ''
       inner.style.opacity = ''

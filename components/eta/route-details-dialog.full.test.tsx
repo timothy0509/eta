@@ -215,6 +215,7 @@ describe('FullTimetable direction and special sections', () => {
         await Promise.resolve()
       })
       expect(panel.style.gridTemplateRows).toBe('')
+      expect(panel.style.transition).toBe('none')
       expect(surface.style.clipPath).toBe('')
     } finally {
       if (originalAnimate) {

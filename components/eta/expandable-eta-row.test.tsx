@@ -247,6 +247,12 @@ describe('ExpandableEtaRow frame batching', () => {
     expect(geometry.frameBg.style.transform).toBe('')
     expect(geometry.frameBg.style.transformOrigin).toBe('')
     expect(geometry.frameBg.style.willChange).toBe('')
+    // Row A collapsed while Row B expanded. Clearing gridTemplateRows at the
+    // end of the clip animation must not re-enable the CSS grid-row transition.
+    expect(geometry.rows[0]!.panel.style.gridTemplateRows).toBe('')
+    expect(geometry.rows[0]!.panel.style.transition).toBe('none')
+    expect(geometry.rows[1]!.panel.style.gridTemplateRows).toBe('')
+    expect(geometry.rows[1]!.panel.style.transition).toBe('none')
   })
 
   it('cancels and resets an in-flight batch on a fast toggle', async () => {
@@ -276,6 +282,7 @@ describe('ExpandableEtaRow frame batching', () => {
     expect(geometry.rows[0]!.surface.style.clipPath).toBe('')
     expect(geometry.rows[0]!.surface.style.willChange).toBe('')
     expect(geometry.rows[0]!.panel.style.gridTemplateRows).toBe('')
+    expect(geometry.rows[0]!.panel.style.transition).toBe('none')
     expect(geometry.frameBg.style.transform).toBe('')
     expect(geometry.frameBg.style.transformOrigin).toBe('')
     expect(geometry.frameBg.style.willChange).toBe('')

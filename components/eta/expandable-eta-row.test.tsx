@@ -247,6 +247,12 @@ describe('ExpandableEtaRow frame batching', () => {
     expect(geometry.frameBg.style.transform).toBe('')
     expect(geometry.frameBg.style.transformOrigin).toBe('')
     expect(geometry.frameBg.style.willChange).toBe('')
+    // Row A collapsed while Row B expanded. Clearing gridTemplateRows at the
+    // end of the clip animation must not re-enable the CSS grid-row transition.
+    expect(geometry.rows[0]!.panel.style.gridTemplateRows).toBe('')
+    expect(geometry.rows[0]!.panel.style.transition).toBe('none')
+    expect(geometry.rows[1]!.panel.style.gridTemplateRows).toBe('')
+    expect(geometry.rows[1]!.panel.style.transition).toBe('none')
   })
 
   it('cancels and resets an in-flight batch on a fast toggle', async () => {
@@ -276,9 +282,102 @@ describe('ExpandableEtaRow frame batching', () => {
     expect(geometry.rows[0]!.surface.style.clipPath).toBe('')
     expect(geometry.rows[0]!.surface.style.willChange).toBe('')
     expect(geometry.rows[0]!.panel.style.gridTemplateRows).toBe('')
+    expect(geometry.rows[0]!.panel.style.transition).toBe('none')
     expect(geometry.frameBg.style.transform).toBe('')
     expect(geometry.frameBg.style.transformOrigin).toBe('')
     expect(geometry.frameBg.style.willChange).toBe('')
+  })
+
+  it('cancels an in-flight flip and restores the CSS transition when animateFlip turns off', async () => {
+    function DisableHarness() {
+      const [expanded, setExpanded] = useState(false)
+      const [animateFlip, setAnimateFlip] = useState<boolean | 'swap'>(true)
+      return (
+        <>
+          <button type="button" onClick={() => setAnimateFlip(false)}>
+            Disable flip
+          </button>
+          <ExpandableEtaRow
+            expanded={expanded}
+            onToggle={() => setExpanded((value) => !value)}
+            toggleLabel="Disable flip row"
+            animateFlip={animateFlip}
+            panel={<div>panel body</div>}
+          >
+            <div>header</div>
+          </ExpandableEtaRow>
+        </>
+      )
+    }
+
+    const originalRect = Element.prototype.getBoundingClientRect
+    Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: function () {
+        if (this instanceof HTMLElement) {
+          const button = this.querySelector<HTMLElement>(
+            ':scope > button[aria-label="Disable flip row"]'
+          )
+          if (button) {
+            const panel = document.getElementById(button.getAttribute('aria-controls') ?? '')
+            const rows =
+              panel?.style.gridTemplateRows ||
+              (panel?.className.includes('grid-rows-[1fr]') ? '1fr' : '0fr')
+            const height = 60 + (rows === '1fr' ? 140 : 0)
+            return {
+              x: 0,
+              y: 0,
+              left: 0,
+              top: 0,
+              width: 300,
+              height,
+              right: 300,
+              bottom: height,
+              toJSON: () => ({}),
+            } as DOMRect
+          }
+        }
+        return originalRect.call(this)
+      },
+    })
+
+    try {
+      const { container, getByLabelText, getByRole } = render(<DisableHarness />)
+      const rowButton = getByLabelText('Disable flip row')
+      const panel = document.getElementById(
+        rowButton.getAttribute('aria-controls') ?? ''
+      ) as HTMLElement
+      const surface = rowButton.parentElement as HTMLElement
+
+      fireEvent.click(rowButton)
+      const firstBatch = [...animateCalls]
+      expect(firstBatch.length).toBeGreaterThan(0)
+      expect(panel.style.transition).toBe('none')
+      expect(surface.style.clipPath).not.toBe('')
+
+      fireEvent.click(getByRole('button', { name: 'Disable flip' }))
+      for (const call of firstBatch) {
+        expect(call.cancel).toHaveBeenCalled()
+      }
+      expect(surface.style.clipPath).toBe('')
+      expect(panel.style.gridTemplateRows).toBe('')
+      expect(panel.style.transition).toBe('')
+
+      await resolveAllAnimations()
+      expect(surface.style.clipPath).toBe('')
+      expect(panel.style.gridTemplateRows).toBe('')
+      expect(panel.style.transition).toBe('')
+      expect(container.querySelectorAll('button[aria-controls]')).toHaveLength(1)
+    } finally {
+      if (originalRect) {
+        Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+          configurable: true,
+          writable: true,
+          value: originalRect,
+        })
+      }
+    }
   })
 
   it('still fades swapped content when the net height change is zero', async () => {

@@ -304,7 +304,13 @@ export function useFlipExpandPanel<T extends HTMLElement = HTMLElement>(open: bo
     cleanupRef.current = null
     if (frame) cancelActiveFrameSession(frame)
 
-    if (typeof surface.animate !== 'function' || prefersReducedMotion()) return
+    if (typeof surface.animate !== 'function' || prefersReducedMotion()) {
+      // Restore the CSS fallback after any JS-driven animation has been
+      // cancelled or when this browser cannot run the WAAPI path.
+      panel.style.transition = ''
+      inner.style.transition = ''
+      return
+    }
 
     const isExpanding = open
     panel.style.transition = 'none'
@@ -325,8 +331,11 @@ export function useFlipExpandPanel<T extends HTMLElement = HTMLElement>(open: bo
     }
     const delta = expandedHeight - collapsedHeight
     if (delta <= 0.5) {
-      panel.style.transition = ''
       panel.style.gridTemplateRows = ''
+      // Commit the inline grid reset while CSS transitions are still disabled,
+      // then hand control back to the stylesheet fallback.
+      panel.getBoundingClientRect()
+      panel.style.transition = ''
       inner.style.transition = ''
       return
     }
@@ -385,7 +394,9 @@ export function useFlipExpandPanel<T extends HTMLElement = HTMLElement>(open: bo
       }
       surface.style.clipPath = ''
       surface.style.willChange = ''
-      panel.style.transition = ''
+      // Keep the panel transition suppressed: clearing it together with
+      // gridTemplateRows would start a second CSS grid-row transition on
+      // collapse after the WAAPI clip animation has already finished.
       panel.style.gridTemplateRows = ''
       inner.style.transition = ''
       inner.style.opacity = ''

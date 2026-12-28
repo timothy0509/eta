@@ -84,22 +84,35 @@ export function ExpandableEtaRow({
   React.useLayoutEffect(() => {
     const previousExpanded = prevExpandedRef.current
     prevExpandedRef.current = expanded
-    if (!animateFlip) {
-      if (panelRef.current) panelRef.current.style.transition = ''
-      return
-    }
-    const isSwap = animateFlip === 'swap'
-    if (previousExpanded === expanded) {
-      if (isSwap && !cleanupRef.current && surfaceRef.current) {
-        lastHeightRef.current = surfaceRef.current.getBoundingClientRect().height
-      }
-      return
-    }
     const row = rowRef.current
     const surface = surfaceRef.current
     const content = contentRef.current
     const panel = panelRef.current
     const inner = innerRef.current
+    const restorePanelTransition = (target: HTMLElement) => {
+      // Commit the inline grid reset while CSS transitions are still disabled,
+      // then hand control back to the stylesheet fallback.
+      target.getBoundingClientRect()
+      target.style.transition = ''
+    }
+    if (!animateFlip) {
+      if (row) {
+        const frame = row.closest('[data-expand-frame]') as HTMLElement | null
+        if (frame) cancelActiveFrameSession(frame)
+      }
+      cleanupRef.current?.()
+      cleanupRef.current = null
+      if (panel) restorePanelTransition(panel)
+      if (inner) inner.style.transition = ''
+      return
+    }
+    const isSwap = animateFlip === 'swap'
+    if (previousExpanded === expanded) {
+      if (isSwap && !cleanupRef.current && surface) {
+        lastHeightRef.current = surface.getBoundingClientRect().height
+      }
+      return
+    }
     if (!row || !surface || !content || !panel || !inner) return
 
     const frame = row.closest('[data-expand-frame]') as HTMLElement | null
@@ -109,6 +122,10 @@ export function ExpandableEtaRow({
     cleanupRef.current?.()
     cleanupRef.current = null
     if (prefersReducedMotion() || typeof surface.animate !== 'function') {
+      // Restore the CSS fallback after any JS-driven animation has been
+      // cancelled or when this browser cannot run the WAAPI path.
+      restorePanelTransition(panel)
+      inner.style.transition = ''
       if (isSwap) lastHeightRef.current = surface.getBoundingClientRect().height
       return
     }
@@ -142,6 +159,7 @@ export function ExpandableEtaRow({
     if (isSwap) {
       const previousHeight = lastHeightRef.current
       if (previousHeight === null) {
+        restorePanelTransition(panel)
         inner.style.transition = ''
         return
       }
@@ -197,6 +215,7 @@ export function ExpandableEtaRow({
       const delta = expandedHeight - collapsedHeight
       if (delta <= 0.5) {
         panel.style.gridTemplateRows = ''
+        restorePanelTransition(panel)
         inner.style.transition = ''
         return
       }

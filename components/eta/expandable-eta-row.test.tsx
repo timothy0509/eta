@@ -255,6 +255,80 @@ describe('ExpandableEtaRow frame batching', () => {
     expect(geometry.rows[1]!.panel.style.transition).toBe('none')
   })
 
+  it('disables the CSS grid transition before measuring the first expand', () => {
+    function MeasureHarness() {
+      const [expanded, setExpanded] = useState(false)
+      return (
+        <ExpandableEtaRow
+          expanded={expanded}
+          onToggle={() => setExpanded((value) => !value)}
+          toggleLabel="Measure row"
+          animateFlip
+          panel={<div>panel body</div>}
+        >
+          <div>header</div>
+        </ExpandableEtaRow>
+      )
+    }
+
+    let clicked = false
+    let firstSurfaceRead = true
+    let transitionAtFirstSurfaceRead: string | null = null
+    const originalRect = Element.prototype.getBoundingClientRect
+    Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: function () {
+        if (this instanceof HTMLElement) {
+          const button = this.querySelector<HTMLElement>(
+            ':scope > button[aria-label="Measure row"]'
+          )
+          if (button) {
+            const panel = document.getElementById(button.getAttribute('aria-controls') ?? '')
+            if (clicked && firstSurfaceRead && panel) {
+              firstSurfaceRead = false
+              transitionAtFirstSurfaceRead = panel.style.transition
+            }
+            const rows =
+              panel?.style.gridTemplateRows ||
+              (panel?.className.includes('grid-rows-[1fr]') ? '1fr' : '0fr')
+            const height = 60 + (rows === '1fr' ? 140 : 0)
+            return {
+              x: 0,
+              y: 0,
+              left: 0,
+              top: 0,
+              width: 300,
+              height,
+              right: 300,
+              bottom: height,
+              toJSON: () => ({}),
+            } as DOMRect
+          }
+        }
+        return originalRect.call(this)
+      },
+    })
+
+    try {
+      const { getByLabelText } = render(<MeasureHarness />)
+      clicked = true
+      fireEvent.click(getByLabelText('Measure row'))
+      expect(transitionAtFirstSurfaceRead).toBe('none')
+      expect(animateCalls.some((call) => call.frames.some((frame) => 'clipPath' in frame))).toBe(
+        true
+      )
+    } finally {
+      if (originalRect) {
+        Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+          configurable: true,
+          writable: true,
+          value: originalRect,
+        })
+      }
+    }
+  })
+
   it('cancels and resets an in-flight batch on a fast toggle', async () => {
     const { container, getByLabelText } = render(<BatchHarness />)
     const geometry = installFrameGeometry(container)

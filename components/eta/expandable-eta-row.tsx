@@ -142,10 +142,13 @@ export function ExpandableEtaRow({
           })
 
     const isExpanding = expanded
-    const finalHeight = surface.getBoundingClientRect().height
-
+    // Disable the fallback grid transition before the first layout read.
+    // Reading the surface while the class-driven transition is still active
+    // returns its start height, making the measured delta look like zero and
+    // skipping the WAAPI flip entirely on the first toggle.
     panel.style.transition = 'none'
     inner.style.transition = 'none'
+    const finalHeight = surface.getBoundingClientRect().height
     let expandedHeight = finalHeight
     let collapsedHeight = finalHeight
     let frameDelta = 0

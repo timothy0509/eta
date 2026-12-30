@@ -323,6 +323,83 @@ describe('KmbRoutesView auto-refresh', () => {
     expect(vi.mocked(fetchKmbStopEtas).mock.calls.length).toBe(baseline)
   })
 
+  it('keeps departing and arriving buses on their own circular stop cards', async () => {
+    const circularRoute = {
+      ...ROUTE_ENTRY,
+      route: '211',
+      orig_en: 'Tsui Chuk Garden',
+      orig_tc: '翠竹花園',
+      orig_sc: '翠竹花园',
+      dest_en: 'Wong Tai Sin Station (Circular)',
+      dest_tc: '黃大仙站(循環線)',
+      dest_sc: '黄大仙站(循环线)',
+    }
+    const circularStops = [
+      { ...ROUTE_STOPS[0], route: '211', seq: 1, stopId: 'S1' },
+      { ...ROUTE_STOPS[1], route: '211', seq: 2, stopId: 'S2' },
+      { ...ROUTE_STOPS[0], route: '211', seq: 3, stopId: 'S1' },
+    ]
+    const now = Date.now()
+    const etaBase = {
+      co: 'kmb',
+      route: '211',
+      dir: 'O',
+      service_type: '1',
+      stop: 'S1',
+      dest_en: 'Wong Tai Sin Station (Circular)',
+      dest_tc: '黃大仙站(循環線)',
+      dest_sc: '黄大仙站(循环线)',
+      rmk_tc: '',
+      rmk_sc: '',
+      data_timestamp: new Date(now).toISOString(),
+    }
+    vi.mocked(fetchKmbRoutes).mockResolvedValue([circularRoute] as never)
+    vi.mocked(fetchKmbRouteStops).mockResolvedValue(circularStops as never)
+    vi.mocked(fetchKmbStopEtas).mockResolvedValue({
+      byStopId: {
+        S1: [
+          {
+            ...etaBase,
+            seq: 1,
+            rmk_en: 'Departing bus',
+            eta_seq: 1,
+            eta: new Date(now + 5 * 60_000).toISOString(),
+            leg: 'A',
+          },
+          {
+            ...etaBase,
+            seq: 3,
+            rmk_en: 'Arriving bus',
+            eta_seq: 2,
+            eta: new Date(now + 1 * 60_000).toISOString(),
+            leg: 'B',
+          },
+        ],
+        S2: [],
+      },
+      errors: [],
+      cached: 0,
+      fetched: 1,
+    } as never)
+
+    render(
+      <KmbRoutesView
+        lang="en"
+        initialSelection={{ ...INITIAL_SELECTION, route: '211' }}
+        autoRefreshSeconds={0}
+      />
+    )
+    await settle()
+
+    const terminals = screen.getAllByRole('button', { name: 'Hang Hau (North)' })
+    expect(terminals).toHaveLength(2)
+    expect(terminals[0]?.parentElement?.textContent).toContain('Departing bus')
+    expect(terminals[0]?.parentElement?.textContent).not.toContain('Arriving bus')
+    expect(terminals[1]?.parentElement?.textContent).toContain('Arriving bus')
+    expect(terminals[1]?.parentElement?.textContent).not.toContain('Departing bus')
+    expect(screen.queryAllByText('2nd')).toHaveLength(0)
+  })
+
   it('uses holiday fares instead of the weekday TD matrix on Sundays', async () => {
     vi.setSystemTime(new Date(2026, 11, 20, 12))
     const variantKey = 'nlb|1|O|2|1723'

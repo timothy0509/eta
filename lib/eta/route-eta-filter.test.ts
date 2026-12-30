@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import type { KmbEtaEntryWithLeg } from '@/lib/eta/direct/kmb'
-import { filterRouteStopEtas, type RouteVariantRef } from './route-eta-filter'
+import {
+  filterRouteStopEtas,
+  filterStopEtasForOccurrence,
+  type RouteVariantRef,
+} from './route-eta-filter'
 
 function entry(overrides: Partial<KmbEtaEntryWithLeg> = {}): KmbEtaEntryWithLeg {
   return {
@@ -69,5 +73,39 @@ describe('filterRouteStopEtas', () => {
     const kept = filterRouteStopEtas(rows, variant)
     expect(kept).toHaveLength(1)
     expect(kept[0]?.co).toBe('ctb')
+  })
+})
+
+describe('filterStopEtasForOccurrence', () => {
+  const circularStops = [1, 17]
+  const departing = entry({ seq: 1, leg: 'A', eta_seq: 1 })
+  const arriving = entry({ seq: 17, leg: 'B', eta_seq: 4 })
+
+  it('keeps departing buses on the first occurrence of a circular stop', () => {
+    expect(filterStopEtasForOccurrence([arriving, departing], 1, circularStops)).toEqual([
+      departing,
+    ])
+  })
+
+  it('keeps arriving buses on the last occurrence of a circular stop', () => {
+    expect(filterStopEtasForOccurrence([departing, arriving], 17, circularStops)).toEqual([
+      arriving,
+    ])
+  })
+
+  it('derives the leg from entry.seq when the cached leg is missing', () => {
+    const rows = [
+      entry({ seq: 1, leg: null, eta_seq: 1 }),
+      entry({ seq: 17, leg: null, eta_seq: 4 }),
+    ]
+    expect(filterStopEtasForOccurrence(rows, 1, circularStops).map((row) => row.seq)).toEqual([1])
+    expect(filterStopEtasForOccurrence(rows, 17, circularStops).map((row) => row.seq)).toEqual([17])
+  })
+
+  it('keeps every entry when the stop appears only once', () => {
+    expect(filterStopEtasForOccurrence([departing, arriving], 1, [1])).toEqual([
+      departing,
+      arriving,
+    ])
   })
 })

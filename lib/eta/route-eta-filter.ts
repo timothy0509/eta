@@ -14,6 +14,33 @@ export type RouteVariantRef = {
   jointVariantKey: string
 }
 
+function legForStopSeq(seq: number, stopSeqs: readonly number[]): 'A' | 'B' | null {
+  const unique = Array.from(new Set(stopSeqs)).sort((a, b) => a - b)
+  if (unique.length < 2) return null
+  const first = unique[0]!
+  const last = unique[unique.length - 1]!
+  return Math.abs(seq - first) <= Math.abs(seq - last) ? 'A' : 'B'
+}
+
+/**
+ * Keep the ETAs that belong to one occurrence of a stop. Circular routes
+ * list the first stop again at the end, so the stop-eta response holds both
+ * the departing and the arriving buses under the same stop id. Split them
+ * by the occurrence's sequence, matching stop mode's leg resolution.
+ */
+export function filterStopEtasForOccurrence(
+  entries: KmbEtaEntryWithLeg[],
+  occurrenceSeq: number,
+  stopSeqs: readonly number[]
+): KmbEtaEntryWithLeg[] {
+  if (entries.length === 0) return entries
+  const occurrenceLeg = legForStopSeq(occurrenceSeq, stopSeqs)
+  if (!occurrenceLeg) return entries
+  return entries.filter(
+    (entry) => (entry.leg ?? legForStopSeq(entry.seq, stopSeqs)) === occurrenceLeg
+  )
+}
+
 /**
  * Keep only the ETAs that belong to the selected route variant.
  *

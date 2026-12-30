@@ -42,7 +42,11 @@ import {
 } from '@/lib/eta/client'
 import type { Company } from 'hk-bus-eta'
 
-import { filterRouteStopEtas, type RouteVariantRef } from '@/lib/eta/route-eta-filter'
+import {
+  filterRouteStopEtas,
+  filterStopEtasForOccurrence,
+  type RouteVariantRef,
+} from '@/lib/eta/route-eta-filter'
 import { getEtaDbHolidays, getEtaDbIndexes } from '@/lib/eta/direct/eta-db'
 import {
   findRouteEntryByFamily,
@@ -717,6 +721,17 @@ function KmbRouteStopList({
     return map
   }, [variantStops])
 
+  const stopSeqsById = React.useMemo(() => {
+    // Circular routes list the same stop id at both ends of the variant.
+    const map = new Map<string, number[]>()
+    for (const rs of variantStops) {
+      const seqs = map.get(rs.stopId)
+      if (seqs) seqs.push(rs.seq)
+      else map.set(rs.stopId, [rs.seq])
+    }
+    return map
+  }, [variantStops])
+
   // Same-base grouping for the "view ETAs" click, precomputed once per
   // list render. Calling it per card re-parses every stop name per card.
   const stopGroups = React.useMemo(() => {
@@ -857,7 +872,11 @@ function KmbRouteStopList({
 
   const renderStopCard = (rs: KmbRouteStopLite) => {
     const seq = seqByStopSeq.get(`${normalizeOperator(rs.co)}|${rs.stopId}|${rs.seq}`) ?? rs.seq
-    const stopEtas = etas[rs.stopId] ?? []
+    const stopEtas = filterStopEtasForOccurrence(
+      etas[rs.stopId] ?? [],
+      rs.seq,
+      stopSeqsById.get(rs.stopId) ?? []
+    )
     const formatted = formatStop(rs)
     // Same-base grouping was precomputed once per list render (O(n)), not
     // per card. A 100-stop route was doing ~10k name comparisons before.

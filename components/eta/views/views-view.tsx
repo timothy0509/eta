@@ -72,6 +72,10 @@ function EntryRow({
   onRemove,
   onOpenInStops,
   dragControls,
+  onMoveUp,
+  onMoveDown,
+  disableMoveUp,
+  disableMoveDown,
 }: {
   entry: ViewEntry
   lang: UiLanguage
@@ -79,8 +83,13 @@ function EntryRow({
   onRemove: () => void
   onOpenInStops?: () => void
   dragControls?: DragControls
+  onMoveUp?: () => void
+  onMoveDown?: () => void
+  disableMoveUp?: boolean
+  disableMoveDown?: boolean
 }) {
   const { t } = useTranslations(lang)
+  const hintId = React.useId()
   const title = entryStopTitle(entry, stopsById, lang)
   const badges = getViewEntryRouteBadges(entry)
   const { visible, overflow } = sliceStopRoutesForDisplay(badges)
@@ -89,15 +98,31 @@ function EntryRow({
   return (
     <div className="bg-surface-container-low border-outline-variant/50 flex items-start gap-2 rounded-2xl border px-3 py-2.5">
       {dragControls ? (
-        <div
-          role="img"
+        <button
+          type="button"
           aria-label={t('views.dragStop')}
+          aria-describedby={hintId}
+          aria-disabled={disableMoveUp && disableMoveDown}
           title={t('views.dragStop')}
           onPointerDown={(event) => dragControls.start(event)}
-          className="text-on-surface-variant hover:text-on-surface flex min-h-[44px] min-w-[28px] shrink-0 cursor-grab touch-none items-center justify-center rounded-full active:cursor-grabbing"
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowUp') {
+              event.preventDefault()
+              if (!disableMoveUp) onMoveUp?.()
+            } else if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              if (!disableMoveDown) onMoveDown?.()
+            } else if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+            }
+          }}
+          className="text-on-surface-variant hover:text-on-surface focus-visible:ring-primary/40 flex min-h-[44px] min-w-[28px] shrink-0 cursor-grab touch-none items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-none active:cursor-grabbing"
         >
           <GripVertical className="h-4 w-4" aria-hidden />
-        </div>
+          <span id={hintId} className="sr-only">
+            {t('views.reorderHint')}
+          </span>
+        </button>
       ) : null}
       <div className="min-w-0 flex-1">
         <div className="m3-body-md text-on-surface flex min-w-0 items-center gap-1.5 font-medium">
@@ -160,6 +185,10 @@ function DraggableEntryRow(props: {
   stopsById: StopsById
   onRemove: () => void
   onOpenInStops?: () => void
+  onMoveUp?: () => void
+  onMoveDown?: () => void
+  disableMoveUp?: boolean
+  disableMoveDown?: boolean
 }) {
   const dragControls = useDragControls()
   return (
@@ -223,6 +252,17 @@ function ViewsControls({
     renameView(editingViewId, editingViewName)
     setEditingViewId(null)
     setEditingViewName('')
+  }
+
+  const moveEntry = (index: number, delta: -1 | 1) => {
+    if (!activeView) return
+    const targetIndex = index + delta
+    if (targetIndex < 0 || targetIndex >= activeView.entries.length) return
+    const ids = activeView.entries.map((entry) => entry.id)
+    const [moved] = ids.splice(index, 1)
+    if (!moved) return
+    ids.splice(targetIndex, 0, moved)
+    reorderViewEntries(activeView.id, ids)
   }
 
   return (
@@ -453,7 +493,7 @@ function ViewsControls({
               onReorder={(entryIds: string[]) => reorderViewEntries(activeView.id, entryIds)}
               className="space-y-2"
             >
-              {activeView.entries.map((entry) => (
+              {activeView.entries.map((entry, index) => (
                 <DraggableEntryRow
                   key={entry.id}
                   entry={entry}
@@ -461,6 +501,10 @@ function ViewsControls({
                   stopsById={stopsById}
                   onRemove={() => removeViewEntry(activeView.id, entry.id)}
                   onOpenInStops={onOpenInStops ? () => onOpenInStops(entry) : undefined}
+                  onMoveUp={() => moveEntry(index, -1)}
+                  onMoveDown={() => moveEntry(index, 1)}
+                  disableMoveUp={index === 0}
+                  disableMoveDown={index === activeView.entries.length - 1}
                 />
               ))}
             </Reorder.Group>

@@ -525,6 +525,16 @@ const views: Record<string, TranslationEntry> = {
     sc: '拖动下方列表的车站以调整顺序。',
   },
   dragStop: { en: 'Drag to reorder', tc: '拖曳以重新排序', sc: '拖动以重新排序' },
+  reorderHint: {
+    en: 'Press Arrow Up or Arrow Down to move this stop.',
+    tc: '按向上或向下方向鍵移動此車站。',
+    sc: '按向上或向下方向键移动此车站。',
+  },
+  partialLoadFailed: {
+    en: 'Some stops could not load ETAs.',
+    tc: '部分車站未能載入到站時間。',
+    sc: '部分车站未能加载到站时间。',
+  },
   done: { en: 'Done', tc: '完成', sc: '完成' },
 }
 

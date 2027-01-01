@@ -21,7 +21,7 @@ import {
 import { parseVariantKey, routeVariantKey } from '@/lib/eta/eta-db-index'
 import type { ScheduledFallback } from '@/lib/eta/headway/types'
 import { useHeadwaySchedules } from '@/lib/eta/headway/use-headway-schedule'
-import { useTranslations } from '@/lib/eta/i18n'
+import { translations, useTranslations } from '@/lib/eta/i18n'
 import { parseKmbStopNameCached } from '@/lib/eta/kmb-stop-name'
 import { groupEtasByVariant, sortScheduledFirst, type EtaGroup } from '@/lib/eta/kmb-eta-groups'
 import { usePaneStore } from '@/lib/eta/pane-store'
@@ -45,6 +45,8 @@ type Props = {
   lang: UiLanguage
   view: BoardView
 }
+
+const KMB_ETA_BATCH_SIZE = 100
 
 function pickStopName(stop: KmbStopSearchItem | undefined, lang: UiLanguage): string {
   return stop ? pickLang({ en: stop.nameEn, tc: stop.nameTc, sc: stop.nameSc }, lang) : ''
@@ -83,6 +85,10 @@ export function ViewsBoard({ lang, view }: Props) {
   const [refreshSeq, setRefreshSeq] = React.useState(0)
   const [retrySeq, setRetrySeq] = React.useState(0)
   const fetchedInfoKeys = React.useRef(new Set<string>())
+  const langRef = React.useRef(lang)
+  React.useEffect(() => {
+    langRef.current = lang
+  }, [lang])
 
   React.useEffect(() => {
     if (kmbStops.length > 0) return
@@ -107,35 +113,80 @@ export function ViewsBoard({ lang, view }: Props) {
     let cancelled = false
     const controller = new AbortController()
 
+    const chunks: string[][] = []
+    for (let i = 0; i < stopIds.length; i += KMB_ETA_BATCH_SIZE) {
+      chunks.push(stopIds.slice(i, i + KMB_ETA_BATCH_SIZE))
+    }
+
     const load = async () => {
       setLoading(true)
       setError(null)
       try {
-        const result = await fetchKmbStopEtas(stopIds, {
-          includeFares: true,
-          preferredJointOperator: jointRouteInfoOperator,
-          signal: controller.signal,
-        })
+        const settled = await Promise.allSettled(
+          chunks.map((chunk) =>
+            fetchKmbStopEtas(chunk, {
+              includeFares: true,
+              preferredJointOperator: jointRouteInfoOperator,
+              signal: controller.signal,
+            })
+          )
+        )
         if (cancelled || controller.signal.aborted) return
-        setEtaByStopId(result.byStopId ?? {})
-        setFares(result.faresByVariantKey ?? {})
-        const staleEntries = result.staleByStopId
-          ? Object.fromEntries(
-              Object.entries(result.staleByStopId).map(([stopId, entry]) => [
-                stopId,
-                {
-                  ...entry,
-                  stale: isStaleByFlagOrAge({
-                    upstreamStale: entry.stale,
-                    ageMs: entry.ageMs,
-                    mode: 'kmb',
-                  }),
-                },
-              ])
-            )
-          : {}
-        setStaleByStopId(staleEntries)
-        setLastUpdatedAt(Date.now())
+
+        const nextByStopId: Record<string, KmbEtaEntryWithLeg[]> = {}
+        const nextFares: Record<string, { hkd: number; dayCode?: number; source: 'hk-bus-eta' }> =
+          {}
+        const rawStale: Record<string, { stale: boolean; ageMs: number | null }> = {}
+        const failedStopIds = new Set<string>()
+        let allCached = true
+        let succeeded = 0
+        let lastError: unknown = null
+
+        settled.forEach((item, index) => {
+          if (item.status === 'rejected') {
+            if (!isAbortError(item.reason)) lastError = item.reason
+            allCached = false
+            for (const stopId of chunks[index] ?? []) failedStopIds.add(stopId)
+            return
+          }
+          const result = item.value
+          succeeded += 1
+          if (result.allCached !== true) allCached = false
+          Object.assign(nextByStopId, result.byStopId ?? {})
+          Object.assign(nextFares, result.faresByVariantKey ?? {})
+          for (const [stopId, entry] of Object.entries(result.staleByStopId ?? {})) {
+            rawStale[stopId] = entry
+          }
+          for (const stopId of result.truncatedStopIds ?? []) failedStopIds.add(stopId)
+          for (const stopId of result.errors ?? []) failedStopIds.add(stopId)
+        })
+
+        if (succeeded === 0 && lastError && !isAbortError(lastError)) throw lastError
+
+        setEtaByStopId(nextByStopId)
+        setFares(nextFares)
+        setStaleByStopId(
+          Object.fromEntries(
+            Object.entries(rawStale).map(([stopId, entry]) => [
+              stopId,
+              {
+                ...entry,
+                stale: isStaleByFlagOrAge({
+                  upstreamStale: entry.stale,
+                  ageMs: entry.ageMs,
+                  mode: 'kmb',
+                }),
+              },
+            ])
+          )
+        )
+        setLastUpdatedAt((previous) => (allCached && previous !== null ? previous : Date.now()))
+        if (failedStopIds.size > 0) {
+          setError(
+            translations.views.partialLoadFailed?.[langRef.current] ??
+              'Some stops could not load ETAs.'
+          )
+        }
       } catch (err) {
         if (cancelled || controller.signal.aborted || isAbortError(err)) return
         setError(err instanceof Error ? err.message : 'Failed to load ETAs')
@@ -226,38 +277,44 @@ export function ViewsBoard({ lang, view }: Props) {
 
   React.useEffect(() => {
     if (!routeInfoKeysKey) return
-    const missing = routeInfoKeysKey
+    const allMissing = routeInfoKeysKey
       .split(',')
       .filter((key) => key && !fetchedInfoKeys.current.has(key))
-      .slice(0, 30)
-    if (missing.length === 0) return
+    if (allMissing.length === 0) return
 
     let cancelled = false
     const controller = new AbortController()
     const load = async () => {
-      const fetched = await Promise.allSettled(
-        missing.map(async (key) => {
-          const parsed = parseVariantKey(key)
-          const info = await fetchKmbRouteInfo({
-            co: (parsed.co || 'kmb') as Company,
-            route: parsed.route,
-            direction: parsed.bound,
-            serviceType: parsed.serviceType,
-            gtfsId: parsed.gtfsId || undefined,
-            signal: controller.signal,
+      for (let offset = 0; offset < allMissing.length; offset += 30) {
+        if (cancelled || controller.signal.aborted) return
+        const batch = allMissing
+          .slice(offset, offset + 30)
+          .filter((key) => !fetchedInfoKeys.current.has(key))
+        if (batch.length === 0) continue
+        const fetched = await Promise.allSettled(
+          batch.map(async (key) => {
+            const parsed = parseVariantKey(key)
+            const info = await fetchKmbRouteInfo({
+              co: (parsed.co || 'kmb') as Company,
+              route: parsed.route,
+              direction: parsed.bound,
+              serviceType: parsed.serviceType,
+              gtfsId: parsed.gtfsId || undefined,
+              signal: controller.signal,
+            })
+            return { key, info }
           })
-          return { key, info }
-        })
-      )
-      if (cancelled || controller.signal.aborted) return
-      const updates: Record<string, KmbRouteInfoLite> = {}
-      for (const item of fetched) {
-        if (item.status !== 'fulfilled') continue
-        fetchedInfoKeys.current.add(item.value.key)
-        updates[item.value.key] = item.value.info
-      }
-      if (Object.keys(updates).length > 0) {
-        setRouteInfos((prev) => ({ ...prev, ...updates }))
+        )
+        if (cancelled || controller.signal.aborted) return
+        const updates: Record<string, KmbRouteInfoLite> = {}
+        for (const item of fetched) {
+          if (item.status !== 'fulfilled') continue
+          fetchedInfoKeys.current.add(item.value.key)
+          updates[item.value.key] = item.value.info
+        }
+        if (Object.keys(updates).length > 0) {
+          setRouteInfos((prev) => ({ ...prev, ...updates }))
+        }
       }
     }
     void load()
@@ -341,17 +398,17 @@ export function ViewsBoard({ lang, view }: Props) {
           }
         />
       ) : (
-        <ExpandedRowProvider>
-          <div data-expand-root>
-            {error ? (
-              <p className="text-error m3-body-md mb-3" aria-live="polite">
-                {error}
-              </p>
-            ) : null}
-            {displayMode === 'flat' ? (
-              flatGroups.length === 0 ? (
-                <EmptyState title={t('common.noScheduledBuses')} />
-              ) : (
+        <div data-expand-root>
+          {error ? (
+            <p className="text-error m3-body-md mb-3" aria-live="polite">
+              {error}
+            </p>
+          ) : null}
+          {displayMode === 'flat' ? (
+            flatGroups.length === 0 ? (
+              <EmptyState title={t('common.noScheduledBuses')} />
+            ) : (
+              <ExpandedRowProvider>
                 <StaggerList>
                   {flatGroups.map((row, index) => {
                     const group = row.group
@@ -360,7 +417,7 @@ export function ViewsBoard({ lang, view }: Props) {
                     return (
                       <RouteDepartureRow
                         key={row.key}
-                        variantKey={group.key}
+                        variantKey={`${group.key}|${row.stopId}`}
                         baseKey={group.baseKey}
                         items={group.items}
                         hasEta={group.hasEta}
@@ -377,11 +434,12 @@ export function ViewsBoard({ lang, view }: Props) {
                     )
                   })}
                 </StaggerList>
-              )
-            ) : (
-              sortedSections.map((section, index) => (
+              </ExpandedRowProvider>
+            )
+          ) : (
+            sortedSections.map((section, index) => (
+              <ExpandedRowProvider key={section.stopId}>
                 <StopSection
-                  key={section.stopId}
                   stopId={section.stopId}
                   stopInfo={stopLookup.get(section.stopId)}
                   groups={sortedGroupsByStop.get(section.stopId) ?? []}
@@ -393,10 +451,10 @@ export function ViewsBoard({ lang, view }: Props) {
                   stopChipsById={stopChipsById}
                   scheduledByBaseKey={scheduledByBaseKey}
                 />
-              ))
-            )}
-          </div>
-        </ExpandedRowProvider>
+              </ExpandedRowProvider>
+            ))
+          )}
+        </div>
       )}
     </div>
   )

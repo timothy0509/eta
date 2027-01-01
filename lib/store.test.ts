@@ -145,6 +145,13 @@ describe('store views', () => {
     expect(views[0].entries).toHaveLength(1)
   })
 
+  it('replaceViews keeps duplicate view IDs unique when suffixes collide', () => {
+    useAppStore
+      .getState()
+      .replaceViews([makeView('a', 'One'), makeView('a-2', 'Two'), makeView('a', 'Three')])
+    expect(useAppStore.getState().views.map((view) => view.id)).toEqual(['a', 'a-2', 'a-3'])
+  })
+
   it('replaceViews rejects non-arrays without touching existing views', () => {
     useAppStore.getState().createView('Home')
     useAppStore.getState().replaceViews({ views: [] })

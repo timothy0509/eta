@@ -131,8 +131,13 @@ function sanitizeViews(items: unknown): BoardView[] {
   const views: BoardView[] = []
   for (const item of items) {
     if (!isImportableView(item)) continue
-    let viewId = item.id.trim()
-    if (seenViewIds.has(viewId)) viewId = `${viewId}-${views.length + 1}`
+    const baseId = item.id.trim()
+    let viewId = baseId
+    let suffix = 2
+    while (seenViewIds.has(viewId)) {
+      viewId = `${baseId}-${suffix}`
+      suffix += 1
+    }
     seenViewIds.add(viewId)
 
     const seenEntryIds = new Set<string>()

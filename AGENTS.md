@@ -45,7 +45,7 @@ Do not write off a red check as pre-existing. Stash your changes and rerun the f
 
 This sandbox may run a different Node major than `.nvmrc` pins. If tests fail with environment errors such as missing `localStorage` under jsdom, confirm against Node 22 before blaming your change.
 
-Review agents on GitHub can ignore the local verification steps. Check the CI checks and the pre-push hook results instead.
+Review agents on GitHub can ignore the local verification steps. Check the CI jobs in `.github/workflows/ci.yml` (lint, test, build) instead. The Husky pre-push hook runs only on contributor machines and does not publish a PR check.
 
 ## Layout
 
@@ -67,7 +67,7 @@ lib/data/              # Static MTR and LRT station lists
 lib/store.ts           # Persisted Zustand store
 lib/eta/pane-store.ts  # Transient pane state
 lib/env.ts             # Site URL and configurable map endpoints
-lib/version.ts         # Build-time APP_VERSION with package fallback
+lib/version.ts         # Build-time APP_VERSION with hard-coded fallback kept in sync by test
 public/                # Generated snapshots, map assets, service worker, manifest
 scripts/               # Node build scripts and their tests
 ```

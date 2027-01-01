@@ -32,7 +32,7 @@ Pick a result to load its arrivals.
 
 Under the search box, the route badges work as filters. Click a badge to show only that route. If a route number has more than one direction or service type, clicking it opens the variants so you can pick one. The active count appears next to Routes, and the clear button removes all route filters.
 
-![Bus stop board with route badges above the arrival cards](docs/screenshots/bus-stop-board.png)
+![Bus stop board with the stop search box, route badges as filters, Save button, and arrival cards](docs/screenshots/bus-stop-board.png)
 
 Each route card gives you:
 
@@ -108,9 +108,9 @@ Light Rail is limited to English and Traditional Chinese.
 
 ## Nearby
 
-Open Nearby in whichever mode you want. Allow location access, or click **Enable location** if the prompt was dismissed. The page draws a map and lists nearby stops or stations with distances.
+Open Nearby in whichever mode you want. Allow location access, or click **Enable location** if the prompt was dismissed. The page draws a map and lists nearby stops or stations with distances. The screenshot uses a sample location near Tsim Sha Tsui.
 
-![Nearby MTR stations on the map](docs/screenshots/nearby.png)
+![Nearby MTR stations on the map for a sample location near Tsim Sha Tsui](docs/screenshots/nearby.png)
 
 - **Search radius** runs from 0.5 to 5 km in 0.25 km steps and defaults to 2 km. It shares its value with Settings.
 - **Refresh location** takes a new reading.
@@ -126,7 +126,7 @@ Saved has two tabs: Favorites and Recent.
 
 ### Favorites
 
-Favorites can hold bus stops, grouped stops, Contains searches, bus routes, MTR stations, and Light Rail stations. They live in local browser storage. The list holds up to 200 items. When it is full, the oldest unpinned favorite drops off first.
+Favorites can hold bus stops, grouped stops, Contains searches, bus routes, MTR stations, and Light Rail stations. They live in local browser storage. The list holds up to 200 items. When it is full, the oldest unpinned favorite drops off first. The screenshots here use example favorites and a sample group.
 
 At the top of Favorites:
 
@@ -138,7 +138,7 @@ To reorder items, drag the handle at the left of a row. Sections longer than 30 
 
 The three-dot menu on a favorite lets you pin or unpin it, assign it to a group, or delete it. Bus stop favorites show route badges under the title.
 
-![Saved favorites with a pinned stop, group chips, and the three-dot menu open showing Unpin, Assign to group, and Delete](docs/screenshots/saved-favorites.png)
+![Saved example favorites with a pinned station, group chips, and the three-dot menu open showing Unpin, Assign to group, and Delete](docs/screenshots/saved-favorites.png)
 
 Open **Groups** to add a group by name, rename it, or delete it. Deleting a group leaves its favorites in place as unassigned. **View stops** shows the saved bus stops in that group with their arrivals; **Open in Stops** loads them together on a stop board.
 
@@ -272,7 +272,7 @@ The Light Rail feed marks services that are stopped or not taking passengers.
 
 Where government open data is redistributed, the source is acknowledged as required by the DATA.GOV.HK terms of use: 資料來源：資料一線通 (Source: DATA.GOV.HK).
 
-MapLibre GL JS, `pmtiles`, and `@protomaps/basemaps` are bundled under their BSD-3-Clause licenses.
+MapLibre GL JS, `pmtiles`, and `@protomaps/basemaps` are bundled under their BSD-3-Clause licenses. See each project's repository for the full license text and copyright notice.
 
 ## Help and license
 

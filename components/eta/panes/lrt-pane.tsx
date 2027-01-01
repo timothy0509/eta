@@ -5,9 +5,8 @@ import * as React from 'react'
 import { LrtStationSearch } from '@/components/eta/lrt-stop-search'
 import { StationPane } from '@/components/eta/station-pane'
 import type { LrtStationSearchItem, UiLanguage } from '@/lib/eta/types'
-import { pickLangZh } from '@/lib/eta/pick-lang'
 import { useLrtSchedule } from '@/lib/eta/use-lrt-schedule'
-import type { FavoritesItem } from '@/lib/store'
+import type { StopSelectionItem } from '@/lib/eta/stop-selection'
 import { setLrtPaneState } from '@/lib/eta/pane-store'
 
 export type LrtPaneState = {
@@ -25,22 +24,11 @@ export type LrtPaneState = {
 type Props = {
   lang: UiLanguage
   stations: LrtStationSearchItem[]
-  onAddRecent: (item: FavoritesItem) => void
-  onAddFavorite: (item: FavoritesItem) => void
-  canFavoriteRef: React.MutableRefObject<boolean>
   onRegisterRefresh: (refresh: () => Promise<void>) => void
-  selectedItem?: FavoritesItem | null
+  selectedItem?: StopSelectionItem | null
 }
 
-export function LrtPane({
-  lang,
-  stations,
-  onAddRecent,
-  onAddFavorite,
-  canFavoriteRef,
-  onRegisterRefresh,
-  selectedItem,
-}: Props) {
+export function LrtPane({ lang, stations, onRegisterRefresh, selectedItem }: Props) {
   const {
     stationId,
     setStationId,
@@ -92,32 +80,8 @@ export function LrtPane({
     setStationId(selectedItem.stationId)
   }, [selectedItem, setStationId])
 
-  React.useEffect(() => {
-    canFavoriteRef.current = Boolean(stationId)
-  }, [canFavoriteRef, stationId])
-
-  const onSave = () => {
-    if (!stationId) return
-    const station = stations.find((s) => s.stationId === stationId)
-    const name = station ? pickLangZh({ en: station.nameEn, zh: station.nameZh }, lang) : ''
-    const title = station ? `${name} · ${station.stationId}` : `LRT · ${stationId}`
-
-    const item: FavoritesItem = {
-      id: `lrt:${stationId}`,
-      mode: 'lrt',
-      title,
-      stationId,
-    }
-
-    onAddFavorite(item)
-    onAddRecent(item)
-  }
-
   return (
     <StationPane
-      lang={lang}
-      hasSelection={Boolean(stationId)}
-      onSave={onSave}
       search={
         <LrtStationSearch
           lang={lang}
@@ -132,12 +96,6 @@ export function LrtPane({
             } else {
               setStationId(station.stationId)
             }
-            onAddRecent({
-              id: `lrt:${station.stationId}`,
-              mode: 'lrt',
-              title: `${pickLangZh({ en: station.nameEn, zh: station.nameZh }, lang)} · ${station.stationId}`,
-              stationId: station.stationId,
-            })
           }}
         />
       }

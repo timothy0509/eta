@@ -2,7 +2,7 @@
 
 import {
   Bus,
-  Heart,
+  LayoutGrid,
   MapPin,
   Navigation,
   Route,
@@ -52,7 +52,7 @@ const SUB_VIEWS: Array<{
   { id: 'routes', icon: Route },
   { id: 'stops', icon: MapPin },
   { id: 'nearby', icon: Navigation },
-  { id: 'saved', icon: Heart },
+  { id: 'views', icon: LayoutGrid },
   { id: 'settings', icon: Settings },
 ]
 

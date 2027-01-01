@@ -26,13 +26,13 @@ The MTR stop board shows every line serving a station, with UP and DOWN trains, 
 
 Light Rail does the same at platform level. Route cards show the next train, car count, whether a train is arriving or departing, and a Stopped marker when the feed says so. The route browser lists routes and stations in order.
 
-### Nearby, saved items, and settings
+### Nearby, Views, and settings
 
 Nearby uses your location to draw a map and list the closest stops or stations. You can adjust the search radius from 0.5 to 5 km, refresh your position, or leave Follow location on while you walk. In MTR mode the view also lists all lines and their stations; Light Rail mode lists all routes and stations.
 
-Saved holds favorites and recent searches in local storage. Favorites can be pinned, dragged into order, put into groups, searched, exported to JSON, and imported on another device. Up to 200 favorites and 12 recent items are kept.
+Views holds named KMB boards built from route-stop combos. Pick a stop and route filter in Stops, then add it to an existing view or create a new one inline. A board either groups routes under stops in the order you arrange by dragging the combo list, or merges every route into one soonest-first list. Views auto-refresh, export to JSON, and import from a file. Old KMB stop favorites migrate into a view; old saved bus routes and MTR or Light Rail station saves are removed.
 
-Settings covers theme, language, auto-refresh, joint-route operator preference, stop ordering, nearby radius, timetable detail, saved data, and storage. Language is English, Traditional Chinese, or Simplified Chinese; Simplified Chinese is only available in Bus mode. Auto-refresh can be off, 10s, 15s, 30s, or 60s, and stops polling while the tab is hidden. The map and app shell cache on the device, so the interface can open offline, though live arrivals still need a connection.
+Settings covers theme, language, auto-refresh, joint-route operator preference, stop ordering, nearby radius, timetable detail, views data, and storage. Language is English, Traditional Chinese, or Simplified Chinese; Simplified Chinese is only available in Bus mode. Auto-refresh can be off, 10s, 15s, 30s, or 60s, and stops polling while the tab is hidden. The map and app shell cache on the device, so the interface can open offline, though live arrivals still need a connection.
 
 The URL keeps the current mode, tab, stop or station, and route filter. Language and refresh settings stay out of the shared link so opening one never overwrites someone else's preferences.
 
@@ -89,7 +89,7 @@ Two route handlers exist on purpose. `/route-notices` proxies the KMB/LWB notice
 
 `scripts/fetch-headway.mjs` builds timetable, fare, joint-route, and LWB operator data from the Transport Department headway GTFS feed into `public/headway/`, `public/fares/`, `public/gtfs/`, and `lib/eta/gtfs/operators.json`. `scripts/fetch-map-data.mjs` mirrors the PMTiles archive, Protomaps sprites, and only the glyph ranges the map style needs. CJK labels are drawn locally by MapLibre.
 
-The mode panes, route views, nearby, settings, favorites, and result lists load with `next/dynamic`, and inactive tabs stay mounted in `KeepAlivePanel`. The service worker caches the app shell and static assets only. Live ETA requests always hit the network.
+The mode panes, route views, nearby, Views, settings, and result lists load with `next/dynamic`, and inactive tabs stay mounted in `KeepAlivePanel`. The service worker caches the app shell and static assets only. Live ETA requests always hit the network.
 
 ## Project layout
 
@@ -108,8 +108,7 @@ components/
     home-layout.tsx / keep-alive-panel.tsx
     hooks/                           # refresh registry, URL sync
     panes/                           # bus, MTR, LRT stop panes and helpers
-    views/                           # route views, nearby, settings, drilldown
-    favorites.tsx                    # favorites, groups, reordering, recents
+    views/                           # route views, Views boards, nearby, settings, drilldown
     route-filter.tsx                 # unified bus route filter
     route-control-bar.tsx
     route-details-dialog.tsx

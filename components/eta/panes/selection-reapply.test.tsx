@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { KmbPane } from '@/components/eta/panes/kmb-pane'
 import { LrtPane } from '@/components/eta/panes/lrt-pane'
 import { MtrPane } from '@/components/eta/panes/mtr-pane'
-import type { FavoritesItem } from '@/lib/store'
+import type { StopSelectionItem } from '@/lib/eta/stop-selection'
 import { act, fireEvent, render, screen } from '@/lib/test-utils'
 
 vi.mock('@/components/eta/stop-search', () => ({
@@ -38,10 +38,6 @@ vi.mock('@/components/eta/stop-search', () => ({
 
 vi.mock('@/components/eta/route-filter', () => ({
   RouteFilter: () => null,
-}))
-
-vi.mock('@/components/eta/favorite-save-button', () => ({
-  FavoriteSaveButton: () => null,
 }))
 
 vi.mock('@/components/eta/station-search', () => ({
@@ -129,14 +125,14 @@ if (!('IntersectionObserver' in globalThis)) {
   })
 }
 
-const KMB_ITEM: FavoritesItem = {
+const KMB_ITEM: StopSelectionItem = {
   id: 'kmb:S1:__all__:1',
   mode: 'kmb',
   title: 'Stop One',
   stopId: 'S1',
 }
 
-const MTR_ITEM: FavoritesItem = {
+const MTR_ITEM: StopSelectionItem = {
   id: 'mtr:CEN',
   mode: 'mtr',
   title: 'Central',
@@ -144,7 +140,7 @@ const MTR_ITEM: FavoritesItem = {
   sta: 'CEN',
 }
 
-const LRT_ITEM: FavoritesItem = {
+const LRT_ITEM: StopSelectionItem = {
   id: 'lrt:1',
   mode: 'lrt',
   title: 'Tuen Mun Ferry Pier',
@@ -179,15 +175,7 @@ describe('selection re-apply with a cloned favourite item', () => {
   })
 
   it('restores a KMB favourite stop after a manual selection', async () => {
-    const { rerender } = render(
-      <KmbPane
-        lang="en"
-        onAddRecent={vi.fn()}
-        onAddFavorite={vi.fn()}
-        canFavoriteRef={{ current: false }}
-        selectedItem={KMB_ITEM}
-      />
-    )
+    const { rerender } = render(<KmbPane lang="en" selectedItem={KMB_ITEM} />)
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
@@ -197,15 +185,7 @@ describe('selection re-apply with a cloned favourite item', () => {
     fireEvent.click(screen.getByRole('button', { name: 'pick-s2' }))
     expect(screen.getByTestId('kmb-selection').textContent).toBe('S2')
 
-    rerender(
-      <KmbPane
-        lang="en"
-        onAddRecent={vi.fn()}
-        onAddFavorite={vi.fn()}
-        canFavoriteRef={{ current: false }}
-        selectedItem={{ ...KMB_ITEM }}
-      />
-    )
+    rerender(<KmbPane lang="en" selectedItem={{ ...KMB_ITEM }} />)
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
@@ -217,9 +197,6 @@ describe('selection re-apply with a cloned favourite item', () => {
     const props = {
       lang: 'en' as const,
       stations: MTR_STATIONS,
-      onAddRecent: vi.fn(),
-      onAddFavorite: vi.fn(),
-      canFavoriteRef: { current: false },
       onRegisterRefresh: vi.fn(),
     }
     const { rerender } = render(<MtrPane {...props} selectedItem={MTR_ITEM} />)
@@ -236,9 +213,6 @@ describe('selection re-apply with a cloned favourite item', () => {
     const props = {
       lang: 'en' as const,
       stations: LRT_STATIONS,
-      onAddRecent: vi.fn(),
-      onAddFavorite: vi.fn(),
-      canFavoriteRef: { current: false },
       onRegisterRefresh: vi.fn(),
     }
     const { rerender } = render(<LrtPane {...props} selectedItem={LRT_ITEM} />)

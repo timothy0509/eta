@@ -25,7 +25,9 @@ import { pickLangZh } from '@/lib/eta/pick-lang'
 import { initWebVitalsSampler } from '@/lib/eta/perf'
 import { registerServiceWorker } from '@/lib/eta/sw-register'
 import { usePaneStore } from '@/lib/eta/pane-store'
-import { useAppStore, type FavoritesItem } from '@/lib/store'
+import type { StopSelectionItem } from '@/lib/eta/stop-selection'
+import type { ViewEntry } from '@/lib/eta/views'
+import { useAppStore } from '@/lib/store'
 import { useShallow } from 'zustand/shallow'
 
 const KmbPane = dynamic(
@@ -54,10 +56,10 @@ const LrtResults = dynamic(
   { loading: () => <ResultsSkeleton />, ssr: false }
 )
 
-const FavoritesAndRecents = dynamic(
+const ViewsView = dynamic(
   () =>
-    import('@/components/eta/favorites').then((mod) => ({
-      default: mod.FavoritesAndRecents,
+    import('@/components/eta/views/views-view').then((mod) => ({
+      default: mod.ViewsView,
     })),
   { loading: () => <ResultsSkeleton />, ssr: false }
 )
@@ -97,7 +99,7 @@ const SettingsView = dynamic(
 const TRANSPORT_MODES: TransportMode[] = ['kmb', 'mtr', 'lrt']
 
 function navPanelKey(mode: TransportMode, subView: SubView): string {
-  if (subView === 'saved' || subView === 'settings') return subView
+  if (subView === 'views' || subView === 'settings') return subView
   return `${subView}:${mode}`
 }
 
@@ -117,8 +119,6 @@ const useAppStoreActions = () =>
       setMode: s.setMode,
       setSubView: s.setSubView,
       setLang: s.setLang,
-      addFavorite: s.addFavorite,
-      addRecent: s.addRecent,
     }))
   )
 
@@ -260,11 +260,9 @@ function LrtResultsFromStore({ fallbackLang }: { fallbackLang: UiLanguage }) {
 
 export default function HomeClient() {
   const { mode, subView, lang, autoRefreshSeconds } = useAppStoreState()
-  const { setMode, setSubView, setLang, addFavorite, addRecent } = useAppStoreActions()
+  const { setMode, setSubView, setLang } = useAppStoreActions()
 
   const setKmbStops = usePaneStore((s) => s.setKmbStops)
-
-  const canFavoriteRef = React.useRef(false)
 
   // Narrow URL-only selectors so ETA map updates do not rerender the shell.
   // Heavy ETA fields stay subscribed inside Kmb/Mtr/LrtResultsFromStore.
@@ -289,7 +287,6 @@ export default function HomeClient() {
 
   const [mtrStations, setMtrStations] = React.useState<MtrStationSearchItem[]>([])
   const [lrtStations, setLrtStations] = React.useState<LrtStationSearchItem[]>([])
-  const [selectionRevision, setSelectionRevision] = React.useState(0)
 
   React.useEffect(() => {
     if (mode !== 'mtr') return
@@ -399,40 +396,30 @@ export default function HomeClient() {
     [setSubView]
   )
 
-  const onSelectFromLists = React.useCallback(
-    (item: FavoritesItem) => {
-      // Clone a re-clicked item so panes see a new selection identity and
-      // re-apply it over manual edits made after the first open.
-      setSelectedItem((prev) => (prev === item ? { ...item } : item))
-      setSelectionRevision((value) => value + 1)
-      setMode(item.mode)
-      if (item.mode === 'kmb' && 'type' in item && item.type === 'route') {
-        setSubView('routes')
-      } else {
-        setSubView('stops')
+  const onOpenViewEntryInStops = React.useCallback(
+    (entry: ViewEntry) => {
+      const stopIds = entry.stopIds
+      if (stopIds.length === 0) return
+      const title = entry.title ?? stopIds[0]
+      const base = {
+        id: `view-entry:${entry.id}`,
+        mode: 'kmb' as const,
+        title,
+        route: entry.route,
+        entries: entry.entries,
       }
+      const item: StopSelectionItem =
+        stopIds.length === 1 ? { ...base, stopId: stopIds[0]! } : { ...base, stopIds }
+      setSelectedItem(item)
+      setMode('kmb')
+      setSubView('stops')
     },
     [setMode, setSelectedItem, setSubView]
   )
 
-  const kmbRouteInitialSelection = React.useMemo(() => {
-    if (selectedItem?.mode === 'kmb' && 'type' in selectedItem && selectedItem.type === 'route') {
-      return {
-        co: selectedItem.co ?? 'kmb',
-        route: selectedItem.route,
-        region: selectedItem.region,
-        bound: selectedItem.bound,
-        serviceType: selectedItem.serviceType,
-        operators: selectedItem.operators,
-        routeGroupKey: selectedItem.routeGroupKey,
-      }
-    }
-    return undefined
-  }, [selectedItem])
-
   const onSelectStopGroupFromRoute = React.useCallback(
     ({ stopIds, title, route }: { stopIds: string[]; title: string; route: string }) => {
-      const item: FavoritesItem = {
+      const item: StopSelectionItem = {
         id: `kmb:stops:${stopIds.join(',')}:${route}`,
         mode: 'kmb',
         title,
@@ -452,7 +439,7 @@ export default function HomeClient() {
       const title = station
         ? `${pickLangZh({ en: station.nameEn, zh: station.nameTc }, lang)} · ${station.lines.map((l) => getMtrLineName(l, lang)).join('/')}/${station.sta}`
         : `${name} · ${line}/${sta}`
-      const item: FavoritesItem = {
+      const item: StopSelectionItem = {
         id: `mtr:${sta}`,
         mode: 'mtr',
         title,
@@ -472,7 +459,7 @@ export default function HomeClient() {
       const title = station
         ? `${pickLangZh({ en: station.nameEn, zh: station.nameZh }, lang)} · ${station.stationId}`
         : `${name} · ${stationId}`
-      const item: FavoritesItem = {
+      const item: StopSelectionItem = {
         id: `lrt:${stationId}`,
         mode: 'lrt',
         title,
@@ -492,9 +479,6 @@ export default function HomeClient() {
           {panelMode === 'kmb' && (
             <KmbPane
               lang={lang}
-              onAddRecent={addRecent}
-              onAddFavorite={addFavorite}
-              canFavoriteRef={canFavoriteRef}
               selectedItem={selectedItem}
               onRegisterRefresh={onRegisterKmbRefresh}
               onStopsChange={setKmbStops}
@@ -504,9 +488,6 @@ export default function HomeClient() {
             <MtrPane
               lang={lang}
               stations={mtrStations}
-              onAddRecent={addRecent}
-              onAddFavorite={addFavorite}
-              canFavoriteRef={canFavoriteRef}
               onRegisterRefresh={onRegisterMtrRefresh}
               selectedItem={selectedItem}
             />
@@ -515,9 +496,6 @@ export default function HomeClient() {
             <LrtPane
               lang={lang}
               stations={lrtStations}
-              onAddRecent={addRecent}
-              onAddFavorite={addFavorite}
-              canFavoriteRef={canFavoriteRef}
               onRegisterRefresh={onRegisterLrtRefresh}
               selectedItem={selectedItem}
             />
@@ -542,8 +520,6 @@ export default function HomeClient() {
         <PaneEnter key="routes:kmb">
           <KmbRoutesView
             lang={lang}
-            initialSelection={kmbRouteInitialSelection}
-            selectionRevision={selectionRevision}
             onSelectStopGroup={onSelectStopGroupFromRoute}
             autoRefreshSeconds={autoRefreshSeconds}
           />
@@ -617,14 +593,8 @@ export default function HomeClient() {
           {renderNearbyPanel(panelMode)}
         </KeepAlivePanel>
       ))}
-      <KeepAlivePanel panelKey="saved" active={subView === 'saved'}>
-        <PaneEnter key="saved">
-          <FavoritesAndRecents
-            lang={lang}
-            onSelect={onSelectFromLists}
-            onOpenInStops={onSelectFromLists}
-          />
-        </PaneEnter>
+      <KeepAlivePanel panelKey="views" active={subView === 'views'}>
+        <ViewsView lang={lang} onOpenInStops={onOpenViewEntryInStops} />
       </KeepAlivePanel>
       <KeepAlivePanel panelKey="settings" active={subView === 'settings'}>
         <PaneEnter key="settings">

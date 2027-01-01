@@ -247,6 +247,7 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
   staggerClass,
   stopChips,
   scheduled,
+  showStopName = false,
 }: {
   variantKey: string
   /** Base variant key without leg suffix (co|route|dir|service_type, plus
@@ -265,6 +266,8 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
   stopChips: StopChips
   /** Scheduled headway fallback from the TD GTFS index; rendered only when !hasEta */
   scheduled?: ScheduledFallback | null
+  /** Flat multi-stop boards identify the stop on each row instead of via headings. */
+  showStopName?: boolean
 }) {
   const [co = 'kmb', route = ''] = variantKey.split('|')
   const first = items[0]
@@ -383,16 +386,27 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
     </span>
   )
 
+  const stopNameLabel = showStopName ? (stopChips.name ?? stopChips.fullName) : null
   const fareCodeNode =
-    fareLabel || codeLabel ? (
+    fareLabel || codeLabel || stopNameLabel ? (
       <div className="text-on-surface-variant m3-label-sm flex min-w-0 items-center gap-1.5 overflow-hidden">
         {fareLabel ? <span className="font-tabular shrink-0">{fareLabel}</span> : null}
-        {fareLabel && codeLabel ? (
+        {fareLabel && (stopNameLabel || codeLabel) ? (
           <span aria-hidden="true" className="shrink-0 opacity-60">
             ·
           </span>
         ) : null}
-        {codeLabel ? <span className="min-w-0 flex-1 truncate font-mono">{codeLabel}</span> : null}
+        {stopNameLabel ? <span className="min-w-0 flex-1 truncate">{stopNameLabel}</span> : null}
+        {stopNameLabel && codeLabel ? (
+          <span aria-hidden="true" className="shrink-0 opacity-60">
+            ·
+          </span>
+        ) : null}
+        {codeLabel ? (
+          <span className={cn('shrink-0 font-mono', !stopNameLabel && 'min-w-0 flex-1 truncate')}>
+            {codeLabel}
+          </span>
+        ) : null}
       </div>
     ) : null
 
@@ -674,7 +688,7 @@ export const RouteDepartureRow = React.memo(function RouteDepartureRow({
 })
 
 /** Render a stop section with its routes */
-const StopSection = React.memo(function StopSection({
+export const StopSection = React.memo(function StopSection({
   stopId,
   stopInfo,
   groups,

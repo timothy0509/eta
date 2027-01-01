@@ -4,100 +4,22 @@ import type { JointRouteInfoOperator, SubView, TransportMode, UiLanguage } from 
 import {
   DEFAULT_STOP_ORDER_COMPANY,
   normalizeStopOrderCompany,
-  resolveAppCompany,
   type StopOrderCompany,
 } from '@/lib/eta/companies'
 import { clampNearbyRadiusKm, NEARBY_RADIUS_DEFAULT_KM } from '@/lib/eta/nearby-radius'
 import { clampTimetableDetail, TIMETABLE_DETAIL_DEFAULT } from '@/lib/eta/timetable-detail'
+import {
+  collectViewStopIds,
+  createViewEntry,
+  type BoardView,
+  type ViewDisplayMode,
+  type ViewEntry,
+} from '@/lib/eta/views'
 import { create } from 'zustand'
 import type { StateCreator } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 
-type FavoritesMeta = {
-  pinned?: boolean
-  groupId?: string | null
-}
-
-export type FavoritesItem = FavoritesMeta &
-  // KMB: single stop
-  (
-    | {
-        id: string
-        mode: 'kmb'
-        title: string
-        stopId: string
-        // Route number text plus exact direction variant keys. Either,
-        // both, or neither may be set; variant selections win when both
-        // are present.
-        route?: string
-        serviceType?: string
-        entries?: { variantKey: string }[]
-      }
-    // KMB: grouped stops (multiple stops with same name)
-    | {
-        id: string
-        mode: 'kmb'
-        title: string
-        stopIds: string[]
-        route?: string
-        entries?: { variantKey: string }[]
-      }
-    // KMB: contains query
-    | {
-        id: string
-        mode: 'kmb'
-        title: string
-        query: string
-        route?: string
-        serviceType?: string
-        entries?: { variantKey: string }[]
-      }
-    // KMB: saved route
-    | {
-        id: string
-        mode: 'kmb'
-        type: 'route'
-        title: string
-        route: string
-        co?: string
-        bound: string
-        serviceType: string
-        /** Region discriminator for same-number routes (GMB HKI/Kowloon/NT). */
-        gtfsId?: string
-        region?: string
-        /** Jointly operated route operators, e.g. ['kmb', 'ctb']. */
-        operators?: string[]
-        /** Joint route-number group covering main and special variants. */
-        routeGroupKey?: string
-        origin?: { en: string; tc: string; sc: string }
-        destination?: { en: string; tc: string; sc: string }
-      }
-    | {
-        id: string
-        mode: 'mtr'
-        // Titles are stored for display convenience only.
-        // They may be regenerated in the current UI language.
-        title: string
-        // Keep one representative line for backward compatibility.
-        line: string
-        sta: string
-      }
-    | {
-        id: string
-        mode: 'lrt'
-        title: string
-        stationId: string
-      }
-  )
-
-export type RecentItem = FavoritesItem & {
-  at: number
-}
-
-export type FavoritesGroup = {
-  id: string
-  name: string
-}
+export type { BoardView, ViewEntry }
 
 // Ephemeral nav slice: current mode plus subView. Never persisted, so a
 // shared link can only reach it through URL hydrate, never through storage.
@@ -109,10 +31,8 @@ type NavSlice = {
   setSubView: (subView: SubView) => void
 }
 
-// Persisted prefs slice: language, refresh interval and nearby radius
-// plus favorites, groups and recents. Field names stay backward compatible
-// so old favorites still decode after the v6 to v7 bump, which dropped the
-// route filter mode: one unified filter replaced the simple/advanced split.
+// Persisted prefs slice: language, refresh interval and nearby radius,
+// plus the user's Views boards. Field names stay backward compatible.
 type PrefsSlice = {
   lang: UiLanguage
   autoRefreshSeconds: number
@@ -123,9 +43,8 @@ type PrefsSlice = {
   /** Company whose stops sort first in the stop search list. Null means no preference. */
   preferredStopCompany: StopOrderCompany | null
 
-  favorites: FavoritesItem[]
-  favoritesGroups: FavoritesGroup[]
-  recents: RecentItem[]
+  views: BoardView[]
+  activeViewId: string | null
 
   setLang: (lang: UiLanguage) => void
   setAutoRefreshSeconds: (seconds: number) => void
@@ -135,33 +54,31 @@ type PrefsSlice = {
   setPreferredStopCompany: (company: StopOrderCompany | null) => void
   /** Restore display and update prefs to defaults. Saved data is untouched. */
   resetPrefs: () => void
-  addFavorite: (item: FavoritesItem) => void
-  removeFavorite: (id: string) => void
-  toggleFavoritePin: (id: string) => void
-  moveFavorite: (id: string, direction: 'up' | 'down') => void
-  reorderFavorites: (newOrder: FavoritesItem[]) => void
-  addFavoriteGroup: (name: string) => void
-  renameFavoriteGroup: (id: string, name: string) => void
-  deleteFavoriteGroup: (id: string) => void
-  assignFavoriteGroup: (favoriteId: string, groupId: string | null) => void
 
-  addRecent: (item: FavoritesItem) => void
-  clearRecents: () => void
-  clearFavorites: () => void
+  createView: (name: string) => string | null
+  renameView: (id: string, name: string) => void
+  deleteView: (id: string) => void
+  setActiveViewId: (id: string | null) => void
+  updateViewSettings: (
+    id: string,
+    settings: {
+      displayMode?: ViewDisplayMode
+      /** Null clears the saved stop order. */
+      stopOrder?: string[] | null
+    }
+  ) => void
+  addViewEntry: (viewId: string, entry: ViewEntry) => void
+  removeViewEntry: (viewId: string, entryId: string) => void
+  reorderViewEntries: (viewId: string, entryIds: string[]) => void
+  clearViews: () => void
   /**
-   * Replace the whole favorites list, used by file import. Entries that
-   * fail validation are dropped, the rest are capped like manual saves.
+   * Replace the whole Views list, used by file import. Entries that fail
+   * validation are dropped.
    */
-  replaceFavorites: (items: unknown) => void
+  replaceViews: (items: unknown) => void
 }
 
 type AppState = NavSlice & PrefsSlice
-
-const RECENTS_LIMIT = 12
-
-// Cap persisted favorites so localStorage stays small and the favorites
-// list renders fast. Newest saves win; the oldest unpinned entries fall off.
-export const FAVORITES_LIMIT = 200
 
 const createId = () => {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -170,74 +87,146 @@ const createId = () => {
   return Math.random().toString(36).slice(2, 10)
 }
 
-const withFavoriteMeta = (item: FavoritesItem): FavoritesItem => ({
-  ...item,
-  pinned: item.pinned ?? false,
-  groupId: item.groupId ?? null,
-})
-
-/**
- * Canonical favorite id for duplicate checks. Route favorites and stop
- * filters saved before the LWB split embed "kmb" for LWB routes, while a
- * re-save builds "lwb". Rewriting the embedded company keeps the old entry
- * and the new one on the same identity so addFavorite does not append a
- * near-duplicate. Display and navigation keep using the stored id.
- */
-export function normalizeFavoriteId(id: string): string {
-  if (id.startsWith('kmb:route:')) {
-    const parts = id.split(':')
-    if (parts.length >= 6) {
-      const [prefix, kind, co, route = '', ...rest] = parts
-      return `${prefix}:${kind}:${resolveAppCompany(co, route)}:${route.toUpperCase()}:${rest.join(':')}`
-    }
-    return id
+function isImportableViewEntry(item: unknown): item is ViewEntry {
+  if (typeof item !== 'object' || item === null) return false
+  const candidate = item as Record<string, unknown>
+  if (typeof candidate.id !== 'string' || !candidate.id.trim()) return false
+  if (
+    !Array.isArray(candidate.stopIds) ||
+    candidate.stopIds.length === 0 ||
+    !candidate.stopIds.every((stopId) => typeof stopId === 'string' && stopId.trim())
+  ) {
+    return false
   }
-  return id.replace(
-    /(^|[~:])(kmb)\|([^|~:]+)\|/g,
-    (_match, lead: string, _co: string, route: string) =>
-      `${lead}${resolveAppCompany('kmb', route)}|${route.toUpperCase()}|`
+  if (candidate.title !== undefined && typeof candidate.title !== 'string') return false
+  if (candidate.route !== undefined && typeof candidate.route !== 'string') return false
+  if (candidate.entries !== undefined) {
+    if (!Array.isArray(candidate.entries)) return false
+    for (const entry of candidate.entries) {
+      if (typeof entry !== 'object' || entry === null) return false
+      const variantKey = (entry as Record<string, unknown>).variantKey
+      if (typeof variantKey !== 'string' || !variantKey.trim()) return false
+    }
+  }
+  return true
+}
+
+function isImportableView(
+  item: unknown
+): item is Omit<BoardView, 'entries'> & { entries: unknown[] } {
+  if (typeof item !== 'object' || item === null) return false
+  const candidate = item as Record<string, unknown>
+  return (
+    typeof candidate.id === 'string' &&
+    candidate.id.trim().length > 0 &&
+    typeof candidate.name === 'string' &&
+    candidate.name.trim().length > 0 &&
+    Array.isArray(candidate.entries)
   )
 }
 
-// Imported favorites come from a user file, so shape-check before trusting
-// them. Every variant needs its id, mode, title and locator fields, since
-// nothing regenerates them on the way in.
-function isImportableFavorite(item: unknown): item is FavoritesItem {
-  if (typeof item !== 'object' || item === null) return false
-  const candidate = item as Record<string, unknown>
-  if (typeof candidate.id !== 'string' || !candidate.id) return false
-  if (typeof candidate.title !== 'string' || !candidate.title) return false
-  const nonEmptyStrings = (value: unknown): value is string[] =>
-    Array.isArray(value) &&
-    value.length > 0 &&
-    value.every((entry): entry is string => typeof entry === 'string' && entry.length > 0)
-  if (candidate.mode === 'kmb') {
-    if (candidate.type === 'route') {
-      return (
-        typeof candidate.route === 'string' &&
-        candidate.route.length > 0 &&
-        typeof candidate.bound === 'string' &&
-        candidate.bound.length > 0 &&
-        typeof candidate.serviceType === 'string' &&
-        candidate.serviceType.length > 0
-      )
+function sanitizeViews(items: unknown): BoardView[] {
+  if (!Array.isArray(items)) return []
+  const seenViewIds = new Set<string>()
+  const views: BoardView[] = []
+  for (const item of items) {
+    if (!isImportableView(item)) continue
+    let viewId = item.id.trim()
+    if (seenViewIds.has(viewId)) viewId = `${viewId}-${views.length + 1}`
+    seenViewIds.add(viewId)
+
+    const seenEntryIds = new Set<string>()
+    const entries: ViewEntry[] = []
+    for (const rawEntry of item.entries) {
+      if (!isImportableViewEntry(rawEntry)) continue
+      const entry = createViewEntry(rawEntry)
+      if (!entry || seenEntryIds.has(entry.id)) continue
+      seenEntryIds.add(entry.id)
+      entries.push(entry)
     }
-    return (
-      (typeof candidate.stopId === 'string' && candidate.stopId.length > 0) ||
-      nonEmptyStrings(candidate.stopIds) ||
-      (typeof candidate.query === 'string' && candidate.query.length > 0)
-    )
+    const displayMode: ViewDisplayMode | undefined =
+      item.displayMode === 'flat' ? 'flat' : item.displayMode === 'grouped' ? 'grouped' : undefined
+    const stopOrder = Array.isArray(item.stopOrder)
+      ? item.stopOrder.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : undefined
+    views.push({
+      id: viewId,
+      name: item.name.trim(),
+      entries,
+      ...(displayMode ? { displayMode } : {}),
+      ...(stopOrder ? { stopOrder } : {}),
+    })
   }
-  if (candidate.mode === 'mtr')
-    return (
-      typeof candidate.sta === 'string' &&
-      candidate.sta.length > 0 &&
-      typeof candidate.line === 'string' &&
-      candidate.line.length > 0
-    )
-  if (candidate.mode === 'lrt')
-    return typeof candidate.stationId === 'string' && candidate.stationId.length > 0
-  return false
+  return views
+}
+
+function migrateLegacyFavoritesToViews(state: Record<string, unknown> | undefined): BoardView[] {
+  const favorites = Array.isArray(state?.favorites) ? state.favorites : []
+  const groups = Array.isArray(state?.favoritesGroups) ? state.favoritesGroups : []
+  const groupNames = new Map<string, string>()
+  for (const rawGroup of groups) {
+    if (typeof rawGroup !== 'object' || rawGroup === null) continue
+    const group = rawGroup as Record<string, unknown>
+    if (typeof group.id !== 'string' || typeof group.name !== 'string') continue
+    const name = group.name.trim()
+    if (name) groupNames.set(group.id, name)
+  }
+
+  const entriesByGroup = new Map<string | null, ViewEntry[]>()
+  const pushEntry = (groupId: string | null, entry: ViewEntry) => {
+    const list = entriesByGroup.get(groupId) ?? []
+    if (!list.some((existing) => existing.id === entry.id)) list.push(entry)
+    entriesByGroup.set(groupId, list)
+  }
+
+  for (const rawFavorite of favorites) {
+    if (typeof rawFavorite !== 'object' || rawFavorite === null) continue
+    const favorite = rawFavorite as Record<string, unknown>
+    if (favorite.mode !== 'kmb') continue
+    if (favorite.type === 'route' || typeof favorite.query === 'string') continue
+
+    const rawStopIds =
+      typeof favorite.stopId === 'string'
+        ? [favorite.stopId]
+        : Array.isArray(favorite.stopIds)
+          ? favorite.stopIds.filter((id): id is string => typeof id === 'string')
+          : []
+    const entries = Array.isArray(favorite.entries)
+      ? favorite.entries
+          .map((entry) =>
+            typeof entry === 'object' &&
+            entry !== null &&
+            typeof (entry as Record<string, unknown>).variantKey === 'string'
+              ? { variantKey: String((entry as Record<string, unknown>).variantKey) }
+              : null
+          )
+          .filter((entry): entry is { variantKey: string } => entry !== null)
+      : undefined
+
+    const entry = createViewEntry({
+      stopIds: rawStopIds,
+      title: typeof favorite.title === 'string' ? favorite.title : undefined,
+      route: typeof favorite.route === 'string' ? favorite.route : undefined,
+      entries,
+    })
+    if (!entry) continue
+
+    const rawGroupId = typeof favorite.groupId === 'string' ? favorite.groupId : null
+    const groupId = rawGroupId && groupNames.has(rawGroupId) ? rawGroupId : null
+    pushEntry(groupId, entry)
+  }
+
+  const views: BoardView[] = []
+  for (const [groupId, name] of groupNames) {
+    const entries = entriesByGroup.get(groupId)
+    if (!entries?.length) continue
+    views.push({ id: `migrated-${groupId}`, name, entries })
+  }
+  const ungrouped = entriesByGroup.get(null)
+  if (ungrouped?.length) {
+    views.push({ id: 'migrated-saved-stops', name: 'Saved stops', entries: ungrouped })
+  }
+  return views
 }
 
 const createNavSlice: StateCreator<AppState, [], [], NavSlice> = (set) => ({
@@ -256,9 +245,8 @@ const createPrefsSlice: StateCreator<AppState, [], [], PrefsSlice> = (set) => ({
   jointRouteInfoOperator: 'kmb',
   preferredStopCompany: DEFAULT_STOP_ORDER_COMPANY,
 
-  favorites: [],
-  favoritesGroups: [],
-  recents: [],
+  views: [],
+  activeViewId: null,
 
   setLang: (lang) => set({ lang }),
   setAutoRefreshSeconds: (seconds) => set({ autoRefreshSeconds: seconds }),
@@ -279,168 +267,159 @@ const createPrefsSlice: StateCreator<AppState, [], [], PrefsSlice> = (set) => ({
       preferredStopCompany: DEFAULT_STOP_ORDER_COMPANY,
     }),
 
-  addFavorite: (item) =>
-    set((state) => {
-      const identity = normalizeFavoriteId(item.id)
-      if (state.favorites.some((f) => f.id === item.id || normalizeFavoriteId(f.id) === identity)) {
-        return state
-      }
-      return { favorites: capFavorites([withFavoriteMeta(item), ...state.favorites]) }
-    }),
-
-  removeFavorite: (id) =>
+  createView: (name) => {
+    const trimmed = name.trim()
+    if (!trimmed) return null
+    const id = createId()
     set((state) => ({
-      favorites: state.favorites.filter((f) => f.id !== id),
-    })),
+      views: [...state.views, { id, name: trimmed, entries: [] }],
+      activeViewId: id,
+    }))
+    return id
+  },
 
-  toggleFavoritePin: (id) =>
-    set((state) => {
-      const favorites = [...state.favorites]
-      const index = favorites.findIndex((f) => f.id === id)
-      if (index === -1) return state
-
-      const current = favorites[index]
-      const nextPinned = !current.pinned
-      const updated = { ...current, pinned: nextPinned }
-      favorites.splice(index, 1)
-
-      if (nextPinned) {
-        favorites.unshift(updated)
-      } else {
-        let insertIndex = 0
-        while (insertIndex < favorites.length && favorites[insertIndex].pinned) {
-          insertIndex += 1
-        }
-        favorites.splice(insertIndex, 0, updated)
-      }
-
-      return { favorites }
-    }),
-
-  moveFavorite: (id, direction) =>
-    set((state) => {
-      const favorites = [...state.favorites]
-      const index = favorites.findIndex((f) => f.id === id)
-      if (index === -1) return state
-
-      const targetIndex = direction === 'up' ? index - 1 : index + 1
-      if (targetIndex < 0 || targetIndex >= favorites.length) return state
-      if (Boolean(favorites[index].pinned) !== Boolean(favorites[targetIndex].pinned)) {
-        return state
-      }
-
-      const [moved] = favorites.splice(index, 1)
-      favorites.splice(targetIndex, 0, moved)
-      return { favorites }
-    }),
-
-  reorderFavorites: (newOrder) =>
-    set(() => {
-      const pinned = newOrder.filter((f) => f.pinned)
-      const unpinned = newOrder.filter((f) => !f.pinned)
-      return { favorites: [...pinned, ...unpinned] }
-    }),
-
-  addFavoriteGroup: (name) =>
-    set((state) => {
-      const trimmed = name.trim()
-      if (!trimmed) return state
-      const group: FavoritesGroup = { id: createId(), name: trimmed }
-      return { favoritesGroups: [...state.favoritesGroups, group] }
-    }),
-
-  renameFavoriteGroup: (id, name) =>
+  renameView: (id, name) =>
     set((state) => {
       const trimmed = name.trim()
       if (!trimmed) return state
       return {
-        favoritesGroups: state.favoritesGroups.map((group) =>
-          group.id === id ? { ...group, name: trimmed } : group
-        ),
+        views: state.views.map((view) => (view.id === id ? { ...view, name: trimmed } : view)),
       }
     }),
 
-  deleteFavoriteGroup: (id) =>
-    set((state) => ({
-      favorites: state.favorites.map((favorite) =>
-        favorite.groupId === id ? { ...favorite, groupId: null } : favorite
-      ),
-      favoritesGroups: state.favoritesGroups.filter((group) => group.id !== id),
-    })),
-
-  assignFavoriteGroup: (favoriteId, groupId) =>
-    set((state) => ({
-      favorites: state.favorites.map((favorite) =>
-        favorite.id === favoriteId ? { ...favorite, groupId: groupId ?? null } : favorite
-      ),
-    })),
-
-  addRecent: (item) =>
+  deleteView: (id) =>
     set((state) => {
-      const now = Date.now()
-      const recent: RecentItem = { ...item, at: now }
-      const identity = normalizeFavoriteId(item.id)
-
-      const updated = [
-        recent,
-        ...state.recents.filter((r) => r.id !== item.id && normalizeFavoriteId(r.id) !== identity),
-      ].slice(0, RECENTS_LIMIT)
-
-      return { recents: updated }
+      const index = state.views.findIndex((view) => view.id === id)
+      if (index === -1) return state
+      const views = state.views.filter((view) => view.id !== id)
+      const activeViewId =
+        state.activeViewId === id
+          ? (views[Math.min(index, views.length - 1)]?.id ?? null)
+          : state.activeViewId
+      return { views, activeViewId }
     }),
 
-  clearRecents: () => set({ recents: [] }),
+  setActiveViewId: (id) =>
+    set((state) => ({
+      activeViewId: id !== null && state.views.some((view) => view.id === id) ? id : null,
+    })),
 
-  clearFavorites: () => set({ favorites: [] }),
+  updateViewSettings: (id, settings) =>
+    set((state) => ({
+      views: state.views.map((view) => {
+        if (view.id !== id) return view
+        const next: BoardView = { ...view }
+        if (settings.displayMode) next.displayMode = settings.displayMode
+        if (settings.stopOrder !== undefined) {
+          if (settings.stopOrder === null) {
+            delete next.stopOrder
+          } else {
+            const seen = new Set<string>()
+            const order: string[] = []
+            for (const raw of settings.stopOrder) {
+              const stopId = String(raw ?? '').trim()
+              if (!stopId || seen.has(stopId)) continue
+              seen.add(stopId)
+              order.push(stopId)
+            }
+            next.stopOrder = order
+          }
+        }
+        return next
+      }),
+    })),
 
-  replaceFavorites: (items) =>
-    set(() => {
-      if (!Array.isArray(items)) return {}
-      const valid = items.filter(isImportableFavorite)
-      return { favorites: capFavorites(valid.map((item) => withFavoriteMeta(item))) }
+  addViewEntry: (viewId, entry) =>
+    set((state) => {
+      const normalized = createViewEntry(entry)
+      if (!normalized) return state
+      return {
+        views: state.views.map((view) => {
+          if (view.id !== viewId) return view
+          const existingIndex = view.entries.findIndex((item) => item.id === normalized.id)
+          const entries =
+            existingIndex === -1
+              ? [...view.entries, normalized]
+              : view.entries.map((item, index) => (index === existingIndex ? normalized : item))
+          return { ...view, entries }
+        }),
+      }
+    }),
+
+  removeViewEntry: (viewId, entryId) =>
+    set((state) => ({
+      views: state.views.map((view) =>
+        view.id === viewId
+          ? { ...view, entries: view.entries.filter((entry) => entry.id !== entryId) }
+          : view
+      ),
+    })),
+
+  reorderViewEntries: (viewId, entryIds) =>
+    set((state) => ({
+      views: state.views.map((view) => {
+        if (view.id !== viewId) return view
+        const order = new Map<string, number>()
+        entryIds.forEach((id, index) => {
+          if (!order.has(id)) order.set(id, index)
+        })
+        const entries = [...view.entries].sort((a, b) => {
+          const aIndex = order.get(a.id) ?? entryIds.length
+          const bIndex = order.get(b.id) ?? entryIds.length
+          return aIndex - bIndex
+        })
+        return { ...view, entries, stopOrder: collectViewStopIds(entries) }
+      }),
+    })),
+
+  clearViews: () => set({ views: [], activeViewId: null }),
+
+  replaceViews: (items) =>
+    set((state) => {
+      if (!Array.isArray(items)) return state
+      const views = sanitizeViews(items)
+      const activeViewId = views.some((view) => view.id === state.activeViewId)
+        ? state.activeViewId
+        : (views[0]?.id ?? null)
+      return { views, activeViewId }
     }),
 })
-
-// Newest saves win. The list is newest-first (addFavorite prepends), so the
-// overflow is dropped from the end: oldest unpinned entries first, then
-// oldest pinned. Input order is always preserved.
-export function capFavorites(favorites: FavoritesItem[]): FavoritesItem[] {
-  if (favorites.length <= FAVORITES_LIMIT) return favorites
-  const overflow = favorites.length - FAVORITES_LIMIT
-  const drop = new Set<number>()
-  for (let i = favorites.length - 1; i >= 0 && drop.size < overflow; i -= 1) {
-    if (!favorites[i].pinned) drop.add(i)
-  }
-  for (let i = favorites.length - 1; i >= 0 && drop.size < overflow; i -= 1) {
-    drop.add(i)
-  }
-  return favorites.filter((_, i) => !drop.has(i))
-}
 
 // v4 persisted nav (mode, subView) alongside prefs. Carry those forward
 // once so the upgrade keeps the current view, then v5 writes omit nav
 // through partialize below. v6 adds the persisted nearby radius; older
 // entries fall back to the default and out-of-range values are clamped
 // back into the slider band. v7 drops the route filter mode: the
-// simple/advanced split is gone, one filter covers both. Stored mode values
-// are ignored, saved route text and direction selections keep working.
-// v8 adds the timetable detail level; older entries fall back to the default level (3).
-// v9 adds the joint route-info operator preference, defaulting to KMB.
-// v10 adds the preferred stop-order company, defaulting to KMB.
+// simple/advanced split is gone, one filter covers both. v8 adds the
+// timetable detail level. v9 adds the joint route-info operator preference.
+// v10 adds the preferred stop-order company. v11 replaces Favorites and
+// Recents with Views: old KMB stop favorites become route-stop entries in
+// a migrated View, while saved bus routes, MTR and LRT favorites are dropped.
 export function migratePersistedState(persistedState: unknown) {
   const state = persistedState as Partial<AppState> | undefined
+  const rawState = persistedState as Record<string, unknown> | undefined
   const storedStopCompany = state?.preferredStopCompany
   const preferredStopCompany =
     storedStopCompany === null
       ? null
       : (normalizeStopOrderCompany(storedStopCompany) ?? DEFAULT_STOP_ORDER_COMPANY)
-  const favorites = capFavorites(
-    (state?.favorites ?? []).map((favorite) => withFavoriteMeta(favorite))
-  )
+
+  const views = Array.isArray(rawState?.views)
+    ? sanitizeViews(rawState.views)
+    : migrateLegacyFavoritesToViews(rawState)
+  const storedActiveViewId =
+    typeof rawState?.activeViewId === 'string' ? rawState.activeViewId : null
+  const activeViewId = views.some((view) => view.id === storedActiveViewId)
+    ? storedActiveViewId
+    : (views[0]?.id ?? null)
+
+  const storedSubView = state?.subView as string | undefined
+  const subView: SubView =
+    storedSubView === 'saved' ? 'views' : ((storedSubView ?? 'stops') as SubView)
 
   return {
     mode: state?.mode ?? 'kmb',
-    subView: state?.subView ?? 'stops',
+    subView,
     lang: state?.lang ?? 'tc',
     autoRefreshSeconds: state?.autoRefreshSeconds ?? 60,
     nearbyRadiusKm:
@@ -453,9 +432,8 @@ export function migratePersistedState(persistedState: unknown) {
         : TIMETABLE_DETAIL_DEFAULT,
     jointRouteInfoOperator: state?.jointRouteInfoOperator === 'ctb' ? 'ctb' : 'kmb',
     preferredStopCompany,
-    favorites,
-    favoritesGroups: state?.favoritesGroups ?? [],
-    recents: state?.recents ?? [],
+    views,
+    activeViewId,
   }
 }
 
@@ -467,7 +445,7 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'hk-eta',
-      version: 10,
+      version: 11,
       // Direct persist write. The previous 300 ms debounced localStorage
       // wrapper plus beforeunload flush could lose the last write on
       // mobile, where beforeunload often never fires. Zustand now writes
@@ -482,9 +460,8 @@ export const useAppStore = create<AppState>()(
         timetableDetail: state.timetableDetail,
         jointRouteInfoOperator: state.jointRouteInfoOperator,
         preferredStopCompany: state.preferredStopCompany,
-        favorites: state.favorites,
-        favoritesGroups: state.favoritesGroups,
-        recents: state.recents,
+        views: state.views,
+        activeViewId: state.activeViewId,
       }),
     }
   )

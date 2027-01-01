@@ -111,9 +111,9 @@ import { useTickingNow } from '@/lib/eta/use-ticking-now'
 import { useMediaQuery } from '@/lib/hooks/use-media-query'
 import { isKmbStop } from '@/lib/eta/types'
 import type { KmbStopSearchItem, UiLanguage } from '@/lib/eta/types'
-import { useAppStore, type FavoritesItem } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { useTranslations } from '@/lib/eta/i18n'
+import { useAppStore } from '@/lib/store'
 
 const TransitMap = dynamic(
   () => import('@/components/eta/transit-map').then((mod) => mod.TransitMap),
@@ -1258,7 +1258,6 @@ export function KmbRoutesView({
     cardKey: string
   } | null>(null)
 
-  const addFavorite = useAppStore((s) => s.addFavorite)
   const jointRouteInfoOperator = useAppStore((s) => s.jointRouteInfoOperator)
 
   const routeEntries = React.useMemo(
@@ -1955,34 +1954,6 @@ export function KmbRoutesView({
   const expandedStopKey =
     expandedStop && expandedStop.variantKey === currentVariant?.key ? expandedStop.cardKey : null
 
-  const onSaveRoute = () => {
-    if (!currentVariant) return
-    const gtfsId = String(currentVariant.gtfsId ?? '').trim()
-    const region = String(currentVariant.region ?? '').trim()
-    const item: FavoritesItem = {
-      id: gtfsId
-        ? `kmb:route:${currentVariant.co}:${currentVariant.route}:${currentVariant.bound}:${currentVariant.serviceType}:${gtfsId}`
-        : `kmb:route:${currentVariant.co}:${currentVariant.route}:${currentVariant.bound}:${currentVariant.serviceType}`,
-      mode: 'kmb',
-      type: 'route',
-      title: `${currentVariant.route} ${formatKmbRouteEndpointName(
-        pickLang(currentVariant.destination, lang),
-        { co: currentVariant.co, lang }
-      )}`,
-      route: currentVariant.route,
-      co: currentVariant.co,
-      bound: currentVariant.bound,
-      serviceType: currentVariant.serviceType,
-      gtfsId: gtfsId || undefined,
-      region: region || undefined,
-      operators: currentVariant.operators,
-      routeGroupKey: currentVariant.routeGroupKey || undefined,
-      origin: currentVariant.origin,
-      destination: currentVariant.destination,
-    }
-    addFavorite(item)
-  }
-
   const hasActiveFilters = query.trim() !== '' || operators.length > 0
   const isRouteSelected = selectedRouteKey !== null
 
@@ -2182,7 +2153,6 @@ export function KmbRoutesView({
                   onSelect={setSelectedVariant}
                   showOperator={showOperatorInVariants}
                   variantKey={`${normalizeOperator(currentVariant.co)}|${currentVariant.route.toUpperCase()}|${currentVariant.bound}|${currentVariant.serviceType}`}
-                  onSave={onSaveRoute}
                   co={currentVariant.co}
                   operators={currentVariant.operators}
                   route={currentVariant.route}
@@ -2434,7 +2404,6 @@ export function KmbRoutesView({
                       onSelect={setSelectedVariant}
                       showOperator={showOperatorInVariants}
                       variantKey={`${normalizeOperator(currentVariant.co)}|${currentVariant.route.toUpperCase()}|${currentVariant.bound}|${currentVariant.serviceType}`}
-                      onSave={onSaveRoute}
                       co={currentVariant.co}
                       operators={currentVariant.operators}
                       route={currentVariant.route}

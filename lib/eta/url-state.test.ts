@@ -324,3 +324,14 @@ describe('decodeUrlState', () => {
     expect(decoded.selectedItem).toHaveProperty('entries', [{ variantKey: 'kmb|102|I|1' }])
   })
 })
+
+describe('views subview', () => {
+  it('encodes the views subview', () => {
+    expect(encodeUrlState({ ...BASE_INPUT, subView: 'views' })).toContain('v=views')
+  })
+
+  it('decodes the views subview and maps legacy saved links to it', () => {
+    expect(decodeUrlState('v=views').state.subView).toBe('views')
+    expect(decodeUrlState('v=saved').state.subView).toBe('views')
+  })
+})

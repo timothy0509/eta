@@ -1,20 +1,20 @@
 # TimoETA user guide
 
-TimoETA shows Hong Kong bus, MTR, and Light Rail arrivals. It also browses routes, timetables, and fares, plots nearby stops on a map, and keeps the stops you use often in a favorites list.
+TimoETA shows Hong Kong bus, MTR, and Light Rail arrivals. It also browses routes, timetables, and fares, plots nearby stops on a map, and keeps the route-stop combinations you use often on live Views boards.
 
 The live app is at https://eta.hkjc.uk.
 
 ## Getting around
 
-The top bar switches between Bus, MTR, and Light Rail. Below that are five tabs: Routes, Stops, Nearby, Saved, and Settings. On a phone the tabs are along the bottom; on a wider screen they sit in a rail on the left.
+The top bar switches between Bus, MTR, and Light Rail. Below that are five tabs: Routes, Stops, Nearby, Views, and Settings. On a phone the tabs are along the bottom; on a wider screen they sit in a rail on the left.
 
-![Top bar with the Bus, MTR, and Light Rail buttons, and the section rail on the left with Routes, Stops, Nearby, Saved, and Settings](docs/screenshots/navigation-desktop.png)
+![Top bar with the Bus, MTR, and Light Rail buttons, and the section rail on the left with Routes, Stops, Nearby, Views, and Settings](docs/screenshots/navigation-desktop.png)
 
 On a wide screen, use the buttons in the top bar to change mode and the left rail to change tab. On a phone, the mode buttons stay in the top bar and the five tabs move to a bar along the bottom.
 
 ![Phone top bar and bottom tab bar](docs/screenshots/navigation-mobile.png)
 
-A fresh install opens on Bus > Stops in Traditional Chinese, with 60 second auto-refresh and the system theme. Preferences and saved data stay in browser storage on the device.
+A fresh install opens on Bus > Stops in Traditional Chinese, with 60 second auto-refresh and the system theme. Preferences and Views stay in browser storage on the device.
 
 ## Bus
 
@@ -32,7 +32,7 @@ Pick a result to load its arrivals.
 
 Under the search box, the route badges work as filters. Click a badge to show only that route. If a route number has more than one direction or service type, clicking it opens the variants so you can pick one. The active count appears next to Routes, and the clear button removes all route filters.
 
-![Bus stop board with the stop search box, route badges as filters, Save button, and arrival cards](docs/screenshots/bus-stop-board.png)
+![Bus stop board with the stop search box, route badges as filters, Add to view button, and arrival cards](docs/screenshots/bus-stop-board.png)
 
 Each route card gives you:
 
@@ -52,7 +52,7 @@ The Details dialog has the stop name, fare summary, **Fares from this stop** to 
 
 The header shows when the data was last updated, how long ago that was, a **Stale** label if the data is old or flagged, and a refresh button. Bus data counts as stale after 60 seconds; MTR and Light Rail count as stale after 90 seconds. If a refresh fails, the board keeps the last results and shows the error.
 
-**Save** adds the current stop, group, Contains query, or route filter to favorites. Saving the same thing twice does not duplicate it. Saved stops open in Stops; saved bus routes open in Routes.
+**Add to view** saves the current stop and route filter as a route-stop combo in a view. Choose an existing view or create one inline. Adding the same stop and filter again updates that combo instead of duplicating it. Contains searches are not fixed stops, so Add to view stays disabled for them.
 
 ### Routes
 
@@ -68,17 +68,13 @@ Open a route and you get:
 
 - **Direction picker**: pick outbound or inbound, destination, and service type. Special workings sit in their own group, and some carry a note about added or skipped stops.
 - **Map**: on desktop the map sits beside the stop list. On a phone it fills the screen behind a draggable sheet. Tapping a stop pin expands that stop in the list. Route geometry comes from the hkbus waypoint dataset, with OSRM and straight-line fallbacks.
-- **Info button**: opens route details. KMB and LWB routes get **Timetable** and **Notices** tabs. Other operators show the timetable without notices. The Save button there saves the route.
+- **Info button**: opens route details. KMB and LWB routes get **Timetable** and **Notices** tabs. Other operators show the timetable without notices.
 - **Fares**: when fare data is present, switch between **Fare sections** (fare from each stop to the terminus, grouped by color) and **By boarding stop** (pick a stop and see fares to stops after it). Use **Holiday fares** when a route has separate holiday fares. Citybus routes also show a street rail when stop names include a street.
 - **Stops**: each card shows the next departure. Expand it for more times, remarks, and the stop code. **View ETAs** jumps to the stop board in Stops with matching stops grouped and the route filter applied where possible.
 
 With **By boarding stop** selected, pick a boarding stop from the dropdown and the fare rail updates for stops after it.
 
 ![Bus route view with By boarding stop selected, showing the boarding stop dropdown and updated fare rail](docs/screenshots/bus-route-fares.png)
-
-The info button opens the route details dialog, with the Save button and the timetable.
-
-![Route details dialog with Save and a frequency timetable](docs/screenshots/bus-route-info.png)
 
 Timetables show first and last departures, frequency rows by day or day group, and special departures where the data has them. **Timetable detail** in Settings controls how many frequency rows appear.
 
@@ -120,35 +116,34 @@ The list shows up to 15 stops or stations, closest first. The radius narrows the
 
 If location is denied, unavailable, times out, or the browser has no geolocation support, the page explains what happened. Location is read in the browser for distance and map display.
 
-## Saved
+## Views
 
-Saved has two tabs: Favorites and Recent.
+Views holds named KMB boards made from route-stop combos. Create as many views as you like for routines such as Home or Work.
 
-### Favorites
+### Add stops to a view
 
-Favorites can hold bus stops, grouped stops, Contains searches, bus routes, MTR stations, and Light Rail stations. They live in local browser storage. The list holds up to 200 items. When it is full, the oldest unpinned favorite drops off first. The screenshots here use example favorites and a sample group.
+Pick a stop and optional route filter in Stops, then tap **Add to view** below the route filter. Choose an existing view or create a new one inline. Each combo stores a stop (or grouped stops) and its route filter. The same stop and filter is not saved twice. Contains searches are not fixed stops, so they cannot be added.
 
-At the top of Favorites:
+### Use a board
 
-- The search box filters by title, mode, route number, or group name.
-- Group chips appear once you have groups and filter by **All**, a group, or **Unassigned**.
-- Pinned items sit in their own section above unpinned items.
+Open Views from the section rail or bottom bar. Switch views in **All views**, delete a view with the trash button, or remove a combo from **Route-stop combos**. **Open in Stops** loads a combo back into the Stops tab. Boards auto-refresh while visible.
 
-To reorder items, drag the handle at the left of a row. Sections longer than 30 items switch to **Move up** and **Move down** buttons instead. The handle also works from the keyboard with the up and down arrows.
+Each combo gets live ETAs. By default the board groups routes under each stop, with route rows sorted soonest first. Tap the pencil button on a view to edit it inline before the combo list:
 
-The three-dot menu on a favorite lets you pin or unpin it, assign it to a group, or delete it. Bus stop favorites show route badges under the title.
+- **Display mode**: choose **Grouped by stop** or **All ETAs**. All ETAs merges every route into one list sorted soonest first, and each row shows its stop name.
+- **Stop order**: in grouped mode, drag the Route-stop combos rows using the grip handle. Stop headings follow the order of the combos, and new stops append at the end.
 
-![Saved example favorites with a pinned station, group chips, and the three-dot menu open showing Unpin, Assign to group, and Delete](docs/screenshots/saved-favorites.png)
+![Views board with view list, route-stop combos, and grouped arrival cards](docs/screenshots/views-board.png)
 
-Open **Groups** to add a group by name, rename it, or delete it. Deleting a group leaves its favorites in place as unassigned. **View stops** shows the saved bus stops in that group with their arrivals; **Open in Stops** loads them together on a stop board.
+![Editing a view inline with display mode buttons and drag handles on the route-stop combos](docs/screenshots/views-edit.png)
 
-![Saved favorites with the Groups panel open, showing the add group field and a Commute group with view, open in Stops, rename, and delete buttons](docs/screenshots/saved-groups.png)
+![All ETAs display mode with one soonest-first list and stop names on each row](docs/screenshots/views-flat.png)
 
-### Recent
+The pencil also edits the view name. The **Export** and **Import** controls in Settings back up or restore all views as JSON.
 
-Recent keeps up to 12 items you opened, grouped into Today, Yesterday, This week, and Earlier. Click an item to reopen it, or use **Clear** to empty the list.
+### Moving from Saved
 
-![Recent tab grouped by day with an Admiralty station, an Argyle Centre stop, and a Central station entry](docs/screenshots/saved-recent.png)
+Saved was replaced by Views. Existing KMB stop favorites become a view, while saved bus routes, MTR and Light Rail station saves, favorites groups, and recent searches are removed.
 
 ## Settings
 
@@ -168,20 +163,18 @@ Settings uses tabs on desktop and expandable cards on a phone.
 
 **Timetable detail** runs from level 1 (**Least**) to level 5 (**Most detailed**), default level 3. Level 5 lists every GTFS frequency window. Level 1 merges each continuous block of service into one span showing the shortest to longest headway, while keeping real breaks.
 
-**Saved data** shows your favorite and recent counts and provides:
+**Views data** shows how many views you have and provides:
 
-- **Export** downloads favorites as `timoeta-favorites.json`.
-- **Import** reads a favorites JSON file and replaces the current favorites. Invalid entries are skipped, valid ones are kept up to the 200 cap, and the message reports how many were kept or skipped.
-- **Clear search history** and **Clear all favorites** ask for a second click to confirm.
+- **Export** downloads all views as `timoeta-views.json`.
+- **Import** reads a views JSON file and replaces the current views. Invalid views or combos are skipped, and the message reports how many views were kept or skipped.
+- **Clear all views** asks for a second click to confirm.
 
-![Settings with the Saved data tab selected, showing counts and the Export, Import, and clear buttons](docs/screenshots/settings-saved-data.png)
-
-The export contains the favorite items, their pin flags, and group IDs. The group definitions themselves stay in the browser, so groups created on another device are not recreated by an import.
+![Settings with the Views data tab selected, showing the view count and Export, Import, and Clear all views buttons](docs/screenshots/settings-views-data.png)
 
 **Storage** has two reset actions:
 
 - **Clear cached timetables** deletes downloaded stop and schedule data from the device. It downloads again next time.
-- **Reset all settings** puts appearance, language, auto-refresh, nearby radius, timetable detail, route information, and stop order back to defaults. Favorites and recent items are left alone.
+- **Reset all settings** puts appearance, language, auto-refresh, nearby radius, timetable detail, route information, and stop order back to defaults. Views are left alone.
 
 **About** shows the app version and data sources.
 
@@ -189,18 +182,18 @@ The export contains the favorite items, their pin flags, and group IDs. The grou
 
 The address bar updates as you move around, so copying the URL gives someone the same view. The URL records mode, tab, stop or station, and route filter.
 
-| Parameter | Meaning                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------- |
-| `m`       | Mode: `kmb`, `mtr`, or `lrt`. Left out for the default `kmb`.                               |
-| `v`       | Tab: `routes`, `stops`, `nearby`, `saved`, or `settings`. Left out for the default `stops`. |
-| `km`      | Bus query type: `stop`, `stops`, or `contains`                                              |
-| `ks`      | Bus stop ID for `stop` queries                                                              |
-| `kss`     | Comma-separated bus stop IDs for `stops` queries                                            |
-| `kq`      | Text for `contains` queries                                                                 |
-| `kr`      | Bus route number text filter                                                                |
-| `ke`      | Comma-separated exact route variant keys                                                    |
-| `ms`      | MTR station code                                                                            |
-| `ls`      | Light Rail station ID                                                                       |
+| Parameter | Meaning                                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `m`       | Mode: `kmb`, `mtr`, or `lrt`. Left out for the default `kmb`.                                                             |
+| `v`       | Tab: `routes`, `stops`, `nearby`, `views`, or `settings`. Left out for the default `stops`. Old `saved` links open Views. |
+| `km`      | Bus query type: `stop`, `stops`, or `contains`                                                                            |
+| `ks`      | Bus stop ID for `stop` queries                                                                                            |
+| `kss`     | Comma-separated bus stop IDs for `stops` queries                                                                          |
+| `kq`      | Text for `contains` queries                                                                                               |
+| `kr`      | Bus route number text filter                                                                                              |
+| `ke`      | Comma-separated exact route variant keys                                                                                  |
+| `ms`      | MTR station code                                                                                                          |
+| `ls`      | Light Rail station ID                                                                                                     |
 
 Examples:
 
@@ -234,10 +227,13 @@ Notices come from the KMB/LWB feed only. Joint routes with a KMB-family operator
 Not for live arrivals. The app installs as a PWA and caches its shell and static assets, so the interface can open without a connection and downloaded static data may still appear, but live ETAs need internet access.
 
 **Where is my data kept?**
-Favorites, recent items, and settings are in local browser storage. Cached stops and schedules are in browser storage. Location stays in the browser for Nearby. Nothing syncs between devices automatically; use Export and Import for favorites.
+Views and settings are in local browser storage. Cached stops and schedules are in browser storage. Location stays in the browser for Nearby. Nothing syncs between devices automatically; use Export and Import for views.
 
-**How many favorites and recents can I keep?**
-200 favorites and 12 recent items.
+**Are there limits on views?**
+Views and their route-stop combos are stored locally with no fixed count limit.
+
+**What happened to Saved?**
+Saved was replaced by Views. Old KMB stop favorites open in a view; old saved bus routes, MTR and Light Rail stations, groups, and recents are removed.
 
 **Why is Simplified Chinese greyed out in MTR or Light Rail?**
 Those feeds only provide English and Traditional Chinese.
@@ -253,11 +249,11 @@ The Light Rail feed marks services that are stopped or not taking passengers.
 - **No search results**: check spelling, try a shorter part of the name, search in the other language, or use a stop, station, or route code. For bus stops, try Contains search once you have three characters.
 - **Arrivals not updating**: check the connection, check that Auto Refresh is not Off, and press the refresh button in the results header. Hidden tabs stop polling, so return to the tab to resume.
 - **Nearby is empty**: allow location permission, press Enable location or Refresh location, widen the radius, and try again near a window or outdoors.
-- **Favorites gone**: check that you are in the same browser and profile, and that site data was not cleared. Private windows may drop local storage when they close. Import a backup if you have one.
+- **Views gone**: check that you are in the same browser and profile, and that site data was not cleared. Private windows may drop local storage when they close. Import a backup if you have one.
 - **Timetable, fare, or notices missing**: the feed may not cover that route, or the snapshot may need reloading. Open Settings > Storage > Clear cached timetables and reopen the route.
 - **Map missing**: check the connection and reload. The map assets are served from the same site. If only the route line is missing, the app falls back to straight lines between stops.
-- **A setting seems stuck**: use Settings > Storage > Reset all settings. Saved favorites stay in place.
-- **Old browser**: Chrome, Firefox, Safari, and Edge all work. Internet Explorer does not. Very old browsers may lack Web Workers, geolocation, or modern CSS support. Privacy modes that block local storage will stop favorites and settings from saving.
+- **A setting seems stuck**: use Settings > Storage > Reset all settings. Views stay in place.
+- **Old browser**: Chrome, Firefox, Safari, and Edge all work. Internet Explorer does not. Very old browsers may lack Web Workers, geolocation, or modern CSS support. Privacy modes that block local storage will stop views and settings from saving.
 
 ## Data sources and credits
 

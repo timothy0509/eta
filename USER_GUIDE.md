@@ -8,6 +8,12 @@ The live app is at https://eta.hkjc.uk.
 
 The top bar switches between Bus, MTR, and Light Rail. Below that are five tabs: Routes, Stops, Nearby, Saved, and Settings. On a phone the tabs are along the bottom; on a wider screen they sit in a rail on the left.
 
+![Top bar with the Bus, MTR, and Light Rail buttons, and the section rail on the left with Routes, Stops, Nearby, Saved, and Settings](docs/screenshots/navigation-desktop.png)
+
+On a wide screen, use the buttons in the top bar to change mode and the left rail to change tab. On a phone, the mode buttons stay in the top bar and the five tabs move to a bar along the bottom.
+
+![Phone top bar and bottom tab bar](docs/screenshots/navigation-mobile.png)
+
 A fresh install opens on Bus > Stops in Traditional Chinese, with 60 second auto-refresh and the system theme. Preferences and saved data stay in browser storage on the device.
 
 ## Bus
@@ -66,6 +72,10 @@ Open a route and you get:
 - **Fares**: when fare data is present, switch between **Fare sections** (fare from each stop to the terminus, grouped by color) and **By boarding stop** (pick a stop and see fares to stops after it). Use **Holiday fares** when a route has separate holiday fares. Citybus routes also show a street rail when stop names include a street.
 - **Stops**: each card shows the next departure. Expand it for more times, remarks, and the stop code. **View ETAs** jumps to the stop board in Stops with matching stops grouped and the route filter applied where possible.
 
+With **By boarding stop** selected, pick a boarding stop from the dropdown and the fare rail updates for stops after it.
+
+![Bus route view with By boarding stop selected, showing the boarding stop dropdown and updated fare rail](docs/screenshots/bus-route-fares.png)
+
 The info button opens the route details dialog, with the Save button and the timetable.
 
 ![Route details dialog with Save and a frequency timetable](docs/screenshots/bus-route-info.png)
@@ -89,6 +99,8 @@ MTR only has English and Traditional Chinese data. Simplified Chinese is disable
 ### Light Rail
 
 Light Rail > Stops searches by station name or numeric station ID. The board groups trains by platform. Each route row shows the route badge, destination, first arrival, and, when expanded, upcoming train tiles. Tiles include arrival or departure state, car count, and a **Stopped** marker where the feed reports one. The board also shows the system time from the Light Rail feed.
+
+![Light Rail station board for Tuen Mun Ferry Pier with platform sections and route cards](docs/screenshots/lrt-station.png)
 
 Light Rail > Routes lists route cards. Open one to see every station in order with the next train and an expandable list of upcoming trains. **View ETAs** opens the station in Stops.
 
@@ -130,9 +142,13 @@ The three-dot menu on a favorite lets you pin or unpin it, assign it to a group,
 
 Open **Groups** to add a group by name, rename it, or delete it. Deleting a group leaves its favorites in place as unassigned. **View stops** shows the saved bus stops in that group with their arrivals; **Open in Stops** loads them together on a stop board.
 
+![Saved favorites with the Groups panel open, showing the add group field and a Commute group with view, open in Stops, rename, and delete buttons](docs/screenshots/saved-groups.png)
+
 ### Recent
 
 Recent keeps up to 12 items you opened, grouped into Today, Yesterday, This week, and Earlier. Click an item to reopen it, or use **Clear** to empty the list.
+
+![Recent tab grouped by day with an Admiralty station, an Argyle Centre stop, and a Central station entry](docs/screenshots/saved-recent.png)
 
 ## Settings
 

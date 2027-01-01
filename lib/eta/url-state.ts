@@ -1,7 +1,7 @@
 import type { SubView, TransportMode, UiLanguage } from '@/lib/eta/types'
-import type { FavoritesItem } from '@/lib/store'
+import type { StopSelectionItem } from '@/lib/eta/stop-selection'
 
-const SUB_VIEWS = new Set<SubView>(['routes', 'stops', 'nearby', 'saved', 'settings'])
+const SUB_VIEWS = new Set<SubView>(['routes', 'stops', 'nearby', 'views', 'settings'])
 
 export type KmbQuerySummary =
   | {
@@ -52,7 +52,7 @@ export type UrlDecodeResult = {
     lang?: UiLanguage
     autoRefreshSeconds?: number
   }
-  selectedItem: FavoritesItem | null
+  selectedItem: StopSelectionItem | null
 }
 
 const DEFAULTS = {
@@ -68,6 +68,8 @@ function parseTransportMode(value: string | null): TransportMode | null {
 }
 
 function parseSubView(value: string | null): SubView | null {
+  // Old shared links used `saved` for the tab that is now Views.
+  if (value === 'saved') return 'views'
   if (value && SUB_VIEWS.has(value as SubView)) return value as SubView
   return null
 }
@@ -99,7 +101,7 @@ function buildKmbSelectedItem(input: {
   query: KmbQuerySummary
   route?: string | null
   entries?: { variantKey: string }[] | null
-}): FavoritesItem {
+}): StopSelectionItem {
   const queryToken =
     input.query.mode === 'stop'
       ? input.query.stopId
@@ -181,7 +183,7 @@ export function decodeUrlState(search: string): UrlDecodeResult {
   if (inferredMode) state.mode = inferredMode
   if (subView) state.subView = subView
 
-  let selectedItem: FavoritesItem | null = null
+  let selectedItem: StopSelectionItem | null = null
 
   if (inferredMode === 'kmb' && kmbQuery) {
     selectedItem = buildKmbSelectedItem({

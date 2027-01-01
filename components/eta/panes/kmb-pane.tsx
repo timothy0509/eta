@@ -9,7 +9,7 @@ import {
   type RouteFilterState,
 } from '@/components/eta/route-filter'
 import { StopSearch, type StopSearchSelection } from '@/components/eta/stop-search'
-import { FavoriteSaveButton } from '@/components/eta/favorite-save-button'
+import { AddToViewButton } from '@/components/eta/add-to-view-button'
 import {
   fetchKmbFares,
   fetchKmbRouteInfo,
@@ -27,7 +27,9 @@ import { isKmbStop } from '@/lib/eta/types'
 import type { KmbStopSearchItem, UiLanguage } from '@/lib/eta/types'
 import type { Company } from 'hk-bus-eta'
 import { useVisibleItems } from '@/lib/eta/use-infinite-scroll'
-import { useAppStore, type FavoritesItem } from '@/lib/store'
+import { useAppStore } from '@/lib/store'
+import { createViewEntry } from '@/lib/eta/views'
+import type { StopSelectionItem } from '@/lib/eta/stop-selection'
 import { precomputeRenderGroups, type PrecomputedGroups } from '@/lib/eta/kmb-eta-groups'
 import { initialEtaState, etaReducer } from '@/components/eta/panes/kmb-reducer'
 import {
@@ -44,7 +46,6 @@ import {
   type StopSearchIndex,
 } from '@/components/eta/panes/kmb-stop-search'
 import { buildStopCompaniesIndex, buildStopRoutesIndex } from '@/lib/eta/stop-routes'
-import { useKmbSave } from '@/components/eta/panes/use-kmb-save'
 import { setKmbPaneState, usePaneStore } from '@/lib/eta/pane-store'
 import {
   jointVariantKeyMatchesFilter,
@@ -62,18 +63,9 @@ import { useTranslations } from '@/lib/eta/i18n'
 
 type Props = {
   lang: UiLanguage
-  onAddRecent: (item: FavoritesItem) => void
-  onAddFavorite: (item: FavoritesItem) => void
-  canFavoriteRef: React.MutableRefObject<boolean>
-  selectedItem?: FavoritesItem | null
+  selectedItem?: StopSelectionItem | null
   onRegisterRefresh?: (refresh: () => Promise<void>) => void
   onStopsChange?: (stops: KmbStopSearchItem[]) => void
-}
-
-function isKmbRouteFavorite(
-  item: FavoritesItem
-): item is Extract<FavoritesItem, { mode: 'kmb'; type: 'route' }> {
-  return item.mode === 'kmb' && 'type' in item && item.type === 'route'
 }
 
 function pickKmbStopTitle(stop: KmbStopSearchItem, lang: UiLanguage) {
@@ -231,15 +223,7 @@ export type KmbPaneState = {
   precomputedGroups: PrecomputedGroups
 }
 
-export function KmbPane({
-  lang,
-  onAddRecent,
-  onAddFavorite,
-  canFavoriteRef,
-  selectedItem,
-  onRegisterRefresh,
-  onStopsChange,
-}: Props) {
+export function KmbPane({ lang, selectedItem, onRegisterRefresh, onStopsChange }: Props) {
   const { t, tWithParams } = useTranslations(lang)
   const jointRouteInfoOperator = useAppStore((s) => s.jointRouteInfoOperator)
   const preferredStopCompany = useAppStore((s) => s.preferredStopCompany)
@@ -961,13 +945,12 @@ export function KmbPane({
     onRegisterRefresh(stableAutoRefresh)
   }, [onRegisterRefresh, stableAutoRefresh])
 
-  const lastSelectedItemRef = React.useRef<FavoritesItem | null>(null)
+  const lastSelectedItemRef = React.useRef<StopSelectionItem | null>(null)
   React.useEffect(() => {
     if (!selectedItem || selectedItem.mode !== 'kmb') {
       lastSelectedItemRef.current = null
       return
     }
-    if (isKmbRouteFavorite(selectedItem)) return
     if (selectedItem === lastSelectedItemRef.current) return
 
     const restoredEntries = (selectedItem.entries ?? []).map((entry, idx) => {
@@ -1063,28 +1046,34 @@ export function KmbPane({
     }
   }, [kmbQuery, kmbStopsById, lang, t, tWithParams])
 
-  const canFavorite =
-    (kmbQuery?.mode === 'stop' && kmbQuery.stopId) ||
-    (kmbQuery?.mode === 'stops' && kmbQuery.stopIds.length > 0) ||
-    (kmbQuery?.mode === 'contains' && kmbQuery.query.trim().length >= 3) ||
-    kmbDraftStopSelection?.type === 'stop' ||
-    (kmbDraftStopSelection?.type === 'stops' && kmbDraftStopSelection.stopIds.length > 0) ||
-    (kmbDraftStopSelection?.type === 'contains' && kmbDraftStopSelection.query.trim().length >= 3)
+  const addToViewEntry = React.useMemo(() => {
+    const stopIds =
+      kmbQuery?.mode === 'stop'
+        ? [kmbQuery.stopId]
+        : kmbQuery?.mode === 'stops'
+          ? kmbQuery.stopIds
+          : kmbDraftStopSelection?.type === 'stop'
+            ? [kmbDraftStopSelection.stopId]
+            : kmbDraftStopSelection?.type === 'stops'
+              ? kmbDraftStopSelection.stopIds
+              : null
+    if (!stopIds?.length) return null
 
-  React.useEffect(() => {
-    canFavoriteRef.current = Boolean(canFavorite)
-  }, [canFavorite, canFavoriteRef])
+    const firstStop = stopIds.map((stopId) => kmbStopsById.get(stopId)).find(Boolean)
+    const title = firstStop
+      ? parseKmbStopNameCached(pickKmbStopTitle(firstStop, lang), {
+          isKmb: isKmbStop(firstStop),
+          lang,
+        }).name
+      : undefined
 
-  const onSave = useKmbSave({
-    lang,
-    routeFilter,
-    kmbQuery,
-    kmbDraftStopSelection,
-    kmbStopsById,
-    canFavorite: Boolean(canFavorite),
-    onAddFavorite,
-    onAddRecent,
-  })
+    return createViewEntry({
+      stopIds,
+      title,
+      route: routeFilter.routes,
+      entries: routeFilter.entries,
+    })
+  }, [kmbQuery, kmbDraftStopSelection, kmbStopsById, lang, routeFilter])
 
   const isKeyphraseMode = kmbQuery?.mode === 'contains'
   const querySummary = React.useMemo<KmbPaneState['querySummary']>(() => {
@@ -1181,30 +1170,10 @@ export function KmbPane({
         value={kmbDraftStopSelection}
         onSelectStop={(stop) => {
           setKmbDraftStopSelection({ type: 'stop', stopId: stop.stopId })
-          onAddRecent({
-            id: `kmb:${stop.stopId}:__stop__`,
-            mode: 'kmb',
-            title: pickKmbStopTitle(stop, lang),
-            stopId: stop.stopId,
-          })
         }}
         onSelectStops={(stops) => {
           const stopIds = stops.map((s) => s.stopId)
           setKmbDraftStopSelection({ type: 'stops', stopIds })
-          if (stops.length > 0) {
-            const firstStop = stops[0]!
-            const fullName = pickKmbStopTitle(firstStop, lang)
-            const { name } = parseKmbStopNameCached(fullName, {
-              isKmb: isKmbStop(firstStop),
-              lang,
-            })
-            onAddRecent({
-              id: `kmb:${stopIds.join(',')}:__stops__`,
-              mode: 'kmb',
-              title: name,
-              stopIds,
-            })
-          }
         }}
         onSelectContains={(query) => {
           setKmbDraftStopSelection({ type: 'contains', query })
@@ -1222,7 +1191,7 @@ export function KmbPane({
       {routeStopsError ? <p className="text-error m3-body-md">{routeStopsError}</p> : null}
 
       <div className="border-outline-variant/15 mt-2 flex items-center justify-between gap-3 border-t pt-3">
-        <FavoriteSaveButton onSave={onSave} label={t('common.save')} disabled={!canFavorite} />
+        <AddToViewButton lang={lang} entry={addToViewEntry} />
         <span className="text-on-surface-variant m3-label-sm text-right">
           {loadingStops || loadingRouteStops ? (
             <span className="inline-flex items-center gap-1.5">

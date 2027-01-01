@@ -99,7 +99,7 @@ export const metadata: Metadata = {
     template: '%s | TimoETA',
   },
   description:
-    'Fast, clean Hong Kong transit ETAs for buses, MTR trains, and Light Rail. Pin stops, save favorites, and auto-refresh arrivals.',
+    'Fast, clean Hong Kong transit ETAs for buses, MTR trains, and Light Rail. Build live views for your usual stops and auto-refresh arrivals.',
   alternates: {
     canonical: '/',
   },

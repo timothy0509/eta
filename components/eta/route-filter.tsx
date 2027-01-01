@@ -114,7 +114,7 @@ export function RouteFilter({ lang, value, onChange, options }: Props) {
   const t = {
     routes: translate('common.routes'),
     noOptions: translate('common.pickStopForRoutes'),
-    clear: translate('favorites.clear'),
+    clear: translate('common.clear'),
     inbound: translate('common.inbound'),
     outbound: translate('common.outbound'),
   }

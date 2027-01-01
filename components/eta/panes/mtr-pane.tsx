@@ -5,10 +5,8 @@ import * as React from 'react'
 import { MtrStationSearch } from '@/components/eta/station-search'
 import { StationPane } from '@/components/eta/station-pane'
 import type { MtrStationSearchItem, UiLanguage } from '@/lib/eta/types'
-import { pickLangZh } from '@/lib/eta/pick-lang'
-import { getMtrLineName } from '@/lib/eta/line-colors'
 import { useMtrSchedule } from '@/lib/eta/use-mtr-schedule'
-import type { FavoritesItem } from '@/lib/store'
+import type { StopSelectionItem } from '@/lib/eta/stop-selection'
 import { setMtrPaneState } from '@/lib/eta/pane-store'
 
 export type MtrPaneState = {
@@ -26,22 +24,11 @@ export type MtrPaneState = {
 type Props = {
   lang: UiLanguage
   stations: MtrStationSearchItem[]
-  onAddRecent: (item: FavoritesItem) => void
-  onAddFavorite: (item: FavoritesItem) => void
-  canFavoriteRef: React.MutableRefObject<boolean>
   onRegisterRefresh: (refresh: () => Promise<void>) => void
-  selectedItem?: FavoritesItem | null
+  selectedItem?: StopSelectionItem | null
 }
 
-export function MtrPane({
-  lang,
-  stations,
-  onAddRecent,
-  onAddFavorite,
-  canFavoriteRef,
-  onRegisterRefresh,
-  selectedItem,
-}: Props) {
+export function MtrPane({ lang, stations, onRegisterRefresh, selectedItem }: Props) {
   const { sta, setSta, schedule, loading, refresh, title, error, stale, lastUpdatedAt } =
     useMtrSchedule({
       lang,
@@ -52,30 +39,6 @@ export function MtrPane({
     if (!selectedItem || selectedItem.mode !== 'mtr') return
     setSta(selectedItem.sta)
   }, [selectedItem, setSta])
-
-  React.useEffect(() => {
-    canFavoriteRef.current = Boolean(sta)
-  }, [sta, canFavoriteRef])
-
-  const onSave = () => {
-    if (!sta) return
-    const station = stations.find((s) => s.sta === sta)
-    const name = station ? pickLangZh({ en: station.nameEn, zh: station.nameTc }, lang) : ''
-    const title = station
-      ? `${name} · ${station.lines.map((l) => getMtrLineName(l, lang)).join('/')}/${station.sta}`
-      : `MTR · ${sta}`
-
-    const item: FavoritesItem = {
-      id: `mtr:${sta}`,
-      mode: 'mtr',
-      title,
-      line: station?.lines[0] ?? '',
-      sta,
-    }
-
-    onAddFavorite(item)
-    onAddRecent(item)
-  }
 
   const refreshRef = React.useRef(refresh)
   React.useEffect(() => {
@@ -110,9 +73,6 @@ export function MtrPane({
 
   return (
     <StationPane
-      lang={lang}
-      hasSelection={Boolean(sta)}
-      onSave={onSave}
       search={
         <MtrStationSearch
           lang={lang}
@@ -127,14 +87,6 @@ export function MtrPane({
             } else {
               setSta(station.sta)
             }
-            const item: FavoritesItem = {
-              id: `mtr:${station.sta}`,
-              mode: 'mtr',
-              title: `${pickLangZh({ en: station.nameEn, zh: station.nameTc }, lang)} · ${station.lines.map((l) => getMtrLineName(l, lang)).join('/')}/${station.sta}`,
-              line: station.lines[0] ?? '',
-              sta: station.sta,
-            }
-            onAddRecent(item)
           }}
         />
       }

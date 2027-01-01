@@ -52,9 +52,9 @@ Review agents on GitHub can ignore the local verification steps. Check the CI jo
 ```text
 app/                   # App Router shells, metadata routes, error/loading/not-found,
                        # map-waypoints and route-notices route handlers
-components/eta/        # Feature UI: shell, results, favorites, search, dialogs, map
+components/eta/        # Feature UI: shell, results, Views, search, dialogs, map
 components/eta/panes/  # kmb-pane, mtr-pane, lrt-pane plus bus hooks, reducer, search helpers
-components/eta/views/  # bus/MTR/LRT route views, nearby, settings, drilldown
+components/eta/views/  # bus/MTR/LRT route views, Views boards, nearby, settings, drilldown
 components/eta/hooks/  # use-url-sync, use-refresh-registry
 components/m3/         # Small motion/search primitives
 components/ui/         # shadcn/ui only; do not hand-edit styling patterns here
@@ -64,6 +64,7 @@ lib/eta/cache/         # micro-cache, policy, keys, idb
 lib/eta/fares/         # Fare matrix loader, lookup, types, hook
 lib/eta/headway/       # Headway loader, lookup, bands, route timetables
 lib/data/              # Static MTR and LRT station lists
+lib/eta/views.ts       # Views types, combo ids, ETA filtering, stop ordering
 lib/store.ts           # Persisted Zustand store
 lib/eta/pane-store.ts  # Transient pane state
 lib/env.ts             # Site URL and configurable map endpoints
@@ -88,7 +89,7 @@ Tests sit next to source as `*.test.ts` or `*.test.tsx`; build-script tests are 
 - Lint rules live in `.oxlintrc.json`. Change severities there, not in comments, unless one line intentionally violates a rule. Unused vars prefixed with `_` are allowed.
 - Add `'use client'` to client components. Server components stay in `app/` shells; route handlers stay server-side.
 - React Compiler is on. Do not hand-memoize what it handles, but keep explicit `useMemo` or `useCallback` where request identity matters (abort controllers, dedupe keys, schedules).
-- Heavy panes, results, route views, nearby, settings, and favorites load with `next/dynamic` and `ssr: false` in `home-client.tsx`. Add a `PaneSkeleton` or `ResultsSkeleton` fallback for new views.
+- Heavy panes, results, route views, nearby, Views, and settings load with `next/dynamic` and `ssr: false` in `home-client.tsx`. Add a `PaneSkeleton` or `ResultsSkeleton` fallback for new views.
 
 ### Styling
 
@@ -98,7 +99,7 @@ Tests sit next to source as `*.test.ts` or `*.test.tsx`; build-script tests are 
 
 ### State
 
-- `lib/store.ts` holds transient `mode` and `subView`, plus persisted `lang`, `autoRefreshSeconds`, `nearbyRadiusKm`, `timetableDetail`, `jointRouteInfoOperator`, `preferredStopCompany`, `favorites`, `favoritesGroups`, and `recents`. Zustand persists with `createJSONStorage(() => localStorage)` and writes synchronously on each set. Store version is 10. Keep migrations and field names backward compatible so old favorites and links decode.
+- `lib/store.ts` holds transient `mode` and `subView`, plus persisted `lang`, `autoRefreshSeconds`, `nearbyRadiusKm`, `timetableDetail`, `jointRouteInfoOperator`, `preferredStopCompany`, `views`, and `activeViewId`. Zustand persists with `createJSONStorage(() => localStorage)` and writes synchronously on each set. Store version is 11. Keep migrations and field names backward compatible so old favorites and links decode. The v11 migration turns old KMB stop favorites into views and drops saved routes, MTR/LRT station favorites, groups, and recents; legacy `saved` subview links map to `views`.
 - `lib/eta/pane-store.ts` holds per-pane state that should not survive reload. Do not add global state elsewhere.
 - `lib/eta/url-state.ts` owns `encodeUrlState` and `decodeUrlState`. Defaults are mode `kmb` and subView `stops`; refresh values are 0, 10, 15, 30, 60. Nav uses `m` and `v`. Bus queries use `km`, `ks`, `kss`, `kq`, `kr`, `ke`; MTR uses `ms`; LRT uses `ls`. Prefs are nav-only unless explicit sharing passes `includePrefs`, and `use-url-sync.ts` never reads or writes lang or refresh. Legacy `l`, `ar`, and `rfm` params are ignored on decode. New URL-visible state must round-trip and keep old links working.
 
@@ -137,7 +138,7 @@ Tests sit next to source as `*.test.ts` or `*.test.tsx`; build-script tests are 
 
 Vitest runs with jsdom, `@` mapped to root, and the React plugin. Shared render helpers are in `lib/test-utils.tsx`; setup is in `vitest.setup.ts`.
 
-Tests cover format, geo, http, promise-pool, routing, stale, micro-cache, url-state, osrm, ETA database stop ETAs, route search, stop-search pipeline and worker, bus route filter, bus ETA groups, fare and headway loaders and lookups, route notices, settings and favorites and result components, views, and build-script helpers. Add tests next to the module or script. Run `bun run test` before pushing; update the adjacent test whenever fetch, cache, URL state, or generated data shapes change.
+Tests cover format, geo, http, promise-pool, routing, stale, micro-cache, url-state, osrm, ETA database stop ETAs, route search, stop-search pipeline and worker, bus route filter, bus ETA groups, fare and headway loaders and lookups, route notices, settings and Views and result components, route views, and build-script helpers. Add tests next to the module or script. Run `bun run test` before pushing; update the adjacent test whenever fetch, cache, URL state, or generated data shapes change.
 
 ## Documentation
 

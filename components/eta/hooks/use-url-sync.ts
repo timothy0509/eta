@@ -3,7 +3,8 @@
 import * as React from 'react'
 
 import { decodeUrlState, encodeUrlState, type KmbQuerySummary } from '@/lib/eta/url-state'
-import { useAppStore, type FavoritesItem } from '@/lib/store'
+import { useAppStore } from '@/lib/store'
+import type { StopSelectionItem } from '@/lib/eta/stop-selection'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useShallow } from 'zustand/shallow'
 
@@ -43,7 +44,7 @@ export function useUrlSync({ kmbQuery, kmbRouteFilter, mtrSta, lrtStationId }: U
     }))
   )
 
-  const [selectedItem, setSelectedItem] = React.useState<FavoritesItem | null>(() => {
+  const [selectedItem, setSelectedItem] = React.useState<StopSelectionItem | null>(() => {
     if (typeof window === 'undefined') return null
     try {
       const decoded = decodeUrlState(window.location.search.slice(1))

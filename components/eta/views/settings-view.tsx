@@ -239,11 +239,9 @@ export function SettingsView({ lang }: Props) {
   const preferredStopCompany = useAppStore((s) => s.preferredStopCompany)
   const setPreferredStopCompany = useAppStore((s) => s.setPreferredStopCompany)
   const resetPrefs = useAppStore((s) => s.resetPrefs)
-  const favorites = useAppStore((s) => s.favorites)
-  const recents = useAppStore((s) => s.recents)
-  const clearRecents = useAppStore((s) => s.clearRecents)
-  const clearFavorites = useAppStore((s) => s.clearFavorites)
-  const replaceFavorites = useAppStore((s) => s.replaceFavorites)
+  const views = useAppStore((s) => s.views)
+  const clearViews = useAppStore((s) => s.clearViews)
+  const replaceViews = useAppStore((s) => s.replaceViews)
 
   const [dataNotice, setDataNotice] = React.useState<string | null>(null)
   const [storageNotice, setStorageNotice] = React.useState<string | null>(null)
@@ -256,11 +254,11 @@ export function SettingsView({ lang }: Props) {
   const scSupported = isLanguageSupported(mode, 'sc')
 
   const handleExport = () => {
-    const blob = new Blob([JSON.stringify(favorites, null, 2)], { type: 'application/json' })
+    const blob = new Blob([JSON.stringify(views, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'timoeta-favorites.json'
+    link.download = 'timoeta-views.json'
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -277,8 +275,8 @@ export function SettingsView({ lang }: Props) {
         setDataNotice(t('settings.importFailed'))
         return
       }
-      replaceFavorites(parsed)
-      const kept = useAppStore.getState().favorites.length
+      replaceViews(parsed)
+      const kept = useAppStore.getState().views.length
       const skipped = parsed.length - kept
       setDataNotice(
         skipped > 0
@@ -551,17 +549,14 @@ export function SettingsView({ lang }: Props) {
         <>
           <div className="flex flex-wrap gap-2">
             <span className="bg-primary-container text-on-primary-container m3-label-lg rounded-full px-3 py-1.5">
-              {tWithParams('settings.favoritesCount', { count: favorites.length })}
-            </span>
-            <span className="bg-surface-container-high text-on-surface-variant m3-label-lg rounded-full px-3 py-1.5">
-              {tWithParams('settings.recentsCount', { count: recents.length })}
+              {tWithParams('settings.viewsCount', { count: views.length })}
             </span>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={handleExport}
-              disabled={favorites.length === 0}
+              disabled={views.length === 0}
               className="m3-label-lg bg-surface-container-high text-on-surface-variant hover:bg-surface-container hover:text-on-surface inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 py-2 transition-colors disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Download className="h-4 w-4" />
@@ -584,20 +579,11 @@ export function SettingsView({ lang }: Props) {
               aria-label={t('settings.importFavorites')}
             />
             <ConfirmAction
-              label={t('settings.clearHistory')}
+              label={t('settings.clearViews')}
               confirmLabel={t('settings.tapAgainToConfirm')}
-              disabled={recents.length === 0}
+              disabled={views.length === 0}
               onConfirm={() => {
-                clearRecents()
-                setDataNotice(null)
-              }}
-            />
-            <ConfirmAction
-              label={t('settings.clearFavorites')}
-              confirmLabel={t('settings.tapAgainToConfirm')}
-              disabled={favorites.length === 0}
-              onConfirm={() => {
-                clearFavorites()
+                clearViews()
                 setDataNotice(null)
               }}
             />
@@ -605,7 +591,7 @@ export function SettingsView({ lang }: Props) {
           <Notice message={dataNotice} />
           <p className="text-on-surface-variant m3-label-md mt-3 flex items-center gap-1.5">
             <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-            {t('favorites.tip')}
+            {t('views.viewTip')}
           </p>
         </>
       ),

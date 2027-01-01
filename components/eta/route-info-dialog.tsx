@@ -3,7 +3,6 @@
 import { CalendarDays, Info, Megaphone } from 'lucide-react'
 import * as React from 'react'
 
-import { FavoriteSaveButton } from '@/components/eta/favorite-save-button'
 import { FullTimetable } from '@/components/eta/route-details-dialog'
 import { RouteNotices } from '@/components/eta/route-notices'
 import {
@@ -68,7 +67,6 @@ function RouteInfoTabs({
   options,
   currentKey,
   variantKey,
-  onSave,
   co,
   operators,
   route,
@@ -77,7 +75,6 @@ function RouteInfoTabs({
   options: TimetableVariantInfo[]
   currentKey: string | null
   variantKey: string
-  onSave: () => void
   co?: string | null
   operators?: readonly string[]
   route: string
@@ -143,7 +140,6 @@ function RouteInfoTabs({
             )
           })}
         </div>
-        <FavoriteSaveButton onSave={onSave} label={t('common.save')} className="shrink-0 px-3.5" />
       </div>
       <div
         role="tabpanel"
@@ -177,7 +173,6 @@ export function RouteInfoDialog({
   options,
   currentKey,
   variantKey,
-  onSave,
   co,
   operators,
   route,
@@ -188,7 +183,6 @@ export function RouteInfoDialog({
   currentKey: string | null
   /** Base variant key for the timetable lookup: co|route|bound|serviceType. */
   variantKey: string
-  onSave: () => void
   co?: string | null
   operators?: readonly string[]
   route: string
@@ -224,7 +218,6 @@ export function RouteInfoDialog({
               options={options}
               currentKey={currentKey}
               variantKey={variantKey}
-              onSave={onSave}
               co={co}
               operators={operators}
               route={route}
@@ -241,11 +234,6 @@ export function RouteInfoDialog({
                   {t('kmb.scheduleFullTitle')}
                 </DialogDescription>
               </div>
-              <FavoriteSaveButton
-                onSave={onSave}
-                label={t('common.save')}
-                className="shrink-0 px-3.5"
-              />
             </DialogHeader>
             <RouteInfoTimetable
               lang={lang}

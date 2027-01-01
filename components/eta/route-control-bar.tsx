@@ -198,7 +198,6 @@ export function RouteVariantSelect<T extends RouteControlOption>({
 type BarProps<T extends RouteControlOption> = SelectProps<T> & {
   /** Base variant key for the timetable lookup: co|route|bound|serviceType. */
   variantKey: string
-  onSave: () => void
   /** Company/route identity used to decide whether notices are available. */
   co?: string | null
   operators?: readonly string[]
@@ -216,7 +215,6 @@ export function RouteControlBar<T extends RouteControlOption>({
   onSelect,
   showOperator = false,
   variantKey,
-  onSave,
   co,
   operators,
   route,
@@ -239,7 +237,6 @@ export function RouteControlBar<T extends RouteControlOption>({
         options={options}
         currentKey={currentKey}
         variantKey={variantKey}
-        onSave={onSave}
         co={co ?? current?.co}
         operators={operators ?? current?.operators}
         route={route}

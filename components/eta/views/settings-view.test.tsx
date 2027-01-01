@@ -61,9 +61,8 @@ describe('SettingsView', () => {
       autoRefreshSeconds: 60,
       nearbyRadiusKm: 2,
       preferredStopCompany: 'kmb',
-      favorites: [],
-      favoritesGroups: [],
-      recents: [],
+      views: [],
+      activeViewId: null,
     })
   })
 
@@ -78,7 +77,7 @@ describe('SettingsView', () => {
       'Stop order',
       'Nearby',
       'Timetable detail',
-      'Saved data',
+      'Views data',
       'Storage',
       'About',
     ]) {
@@ -98,7 +97,7 @@ describe('SettingsView', () => {
     renderSettings()
     // No desktop tab strip on mobile.
     expect(screen.queryByRole('tab')).toBeNull()
-    for (const label of ['Appearance', 'Saved data', 'Storage', 'About']) {
+    for (const label of ['Appearance', 'Views data', 'Storage', 'About']) {
       expect(screen.getByRole('button', { name: label })).not.toBeNull()
     }
     // Appearance is expanded by default; collapsed sections stay out of the
@@ -109,17 +108,17 @@ describe('SettingsView', () => {
       appearanceToggle.getAttribute('aria-controls') ?? ''
     )
     expect(appearancePanel?.className).toContain('ui-expand-panel')
-    expect(screen.queryByRole('region', { name: 'Saved data' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Clear search history' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Views data' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear all views' })).toBeNull()
     // Expanding a section reveals its controls and collapses the previous one.
-    fireEvent.click(screen.getByRole('button', { name: 'Saved data' }))
-    expect(screen.getByRole('region', { name: 'Saved data' })).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'Clear search history' })).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Views data' }))
+    expect(screen.getByRole('region', { name: 'Views data' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Clear all views' })).not.toBeNull()
     expect(screen.queryByRole('region', { name: 'Appearance' })).toBeNull()
     // Tapping the open header collapses it again.
-    fireEvent.click(screen.getByRole('button', { name: 'Saved data' }))
-    expect(screen.queryByRole('region', { name: 'Saved data' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Clear search history' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Views data' }))
+    expect(screen.queryByRole('region', { name: 'Views data' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear all views' })).toBeNull()
   })
 
   it('batches accordion followers and cancels in-flight animations on rapid toggle', async () => {
@@ -192,10 +191,10 @@ describe('SettingsView', () => {
       const card = (name: string) =>
         screen.getByRole('button', { name }).closest('section') as HTMLElement
       const appearance = card('Appearance')
-      const saved = card('Saved data')
+      const saved = card('Views data')
       const storage = card('Storage')
 
-      fireEvent.click(screen.getByRole('button', { name: 'Saved data' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Views data' }))
       await act(async () => {
         await Promise.resolve()
       })
@@ -281,21 +280,15 @@ describe('SettingsView', () => {
     expect(useAppStore.getState().nearbyRadiusKm).toBe(3.5)
   })
 
-  it('clears search history after a confirm tap', () => {
-    useAppStore.getState().addRecent({
-      id: 'mtr:CEN',
-      mode: 'mtr',
-      title: 'Central',
-      line: 'TWL',
-      sta: 'CEN',
-    })
+  it('clears views after a confirm tap', () => {
+    useAppStore.getState().createView('Home')
     renderSettings()
-    fireEvent.click(screen.getByRole('button', { name: 'Saved data' }))
-    const clearButton = screen.getByRole('button', { name: 'Clear search history' })
+    fireEvent.click(screen.getByRole('button', { name: 'Views data' }))
+    const clearButton = screen.getByRole('button', { name: 'Clear all views' })
     fireEvent.click(clearButton)
-    expect(useAppStore.getState().recents).toHaveLength(1)
+    expect(useAppStore.getState().views).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Tap again to confirm' }))
-    expect(useAppStore.getState().recents).toHaveLength(0)
+    expect(useAppStore.getState().views).toHaveLength(0)
   })
 
   it('shows a notice after clearing the cache', async () => {
@@ -308,38 +301,40 @@ describe('SettingsView', () => {
 
   it('reports skipped entries on a partial import', async () => {
     renderSettings()
-    fireEvent.click(screen.getByRole('button', { name: 'Saved data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Views data' }))
     const file = new File(
       [
         JSON.stringify([
-          { id: 'mtr:CEN', mode: 'mtr', title: 'Central', line: 'TWL', sta: 'CEN' },
-          { id: 'broken', title: 'Missing mode' },
+          {
+            id: 'v1',
+            name: 'Home',
+            entries: [{ id: 'S1:__all__', stopIds: ['S1'] }],
+          },
+          { id: 'broken', name: 'Missing entries' },
         ]),
       ],
-      'favorites.json',
+      'views.json',
       { type: 'application/json' }
     )
     fireEvent.change(screen.getByLabelText('Import'), { target: { files: [file] } })
     expect(await screen.findByText('1 of 2 imported, 1 skipped')).not.toBeNull()
-    expect(useAppStore.getState().favorites).toHaveLength(1)
+    expect(useAppStore.getState().views).toHaveLength(1)
   })
 
   it('accepts an empty array import and reports zero', async () => {
-    useAppStore.setState({
-      favorites: [{ id: 'mtr:CEN', mode: 'mtr', title: 'Central', line: 'TWL', sta: 'CEN' }],
-    })
+    useAppStore.getState().createView('Home')
     renderSettings()
-    fireEvent.click(screen.getByRole('button', { name: 'Saved data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Views data' }))
     const file = new File(['[]'], 'empty.json', { type: 'application/json' })
     fireEvent.change(screen.getByLabelText('Import'), { target: { files: [file] } })
-    expect(await screen.findByText('0 favorites ready')).not.toBeNull()
-    expect(useAppStore.getState().favorites).toHaveLength(0)
+    expect(await screen.findByText('0 views ready')).not.toBeNull()
+    expect(useAppStore.getState().views).toHaveLength(0)
   })
 
   it('rejects a non-array file', async () => {
     renderSettings()
-    fireEvent.click(screen.getByRole('button', { name: 'Saved data' }))
-    const file = new File(['{"favorites": []}'], 'bad.json', { type: 'application/json' })
+    fireEvent.click(screen.getByRole('button', { name: 'Views data' }))
+    const file = new File(['{"views": []}'], 'bad.json', { type: 'application/json' })
     fireEvent.change(screen.getByLabelText('Import'), { target: { files: [file] } })
     expect(await screen.findByText('Could not read that file.')).not.toBeNull()
   })

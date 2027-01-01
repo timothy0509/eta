@@ -603,7 +603,6 @@ describe('RouteControlBar', () => {
         currentKey={OPTIONS[0]!.key}
         onSelect={() => {}}
         variantKey="kmb|14D|O|1"
-        onSave={() => {}}
         route="14D"
       />
     )
@@ -615,17 +614,15 @@ describe('RouteControlBar', () => {
     unmount()
   })
 
-  it('opens KMB route info with timetable and notices tabs plus the save button', async () => {
+  it('opens KMB route info with timetable and notices tabs', async () => {
     vi.mocked(fetchRouteNotices).mockResolvedValue([NOTICE])
-    const onSave = vi.fn()
-    const { getByRole, findByRole, unmount } = render(
+    const { getByRole, queryByRole, findByRole, unmount } = render(
       <RouteControlBar
         lang="en"
         options={OPTIONS}
         currentKey={OPTIONS[0]!.key}
         onSelect={() => {}}
         variantKey="kmb|14D|O|1"
-        onSave={onSave}
         co="kmb"
         operators={['kmb']}
         route="14D"
@@ -638,8 +635,7 @@ describe('RouteControlBar', () => {
     expect(getByRole('tab', { name: /Notices/ })).not.toBeNull()
     expect(getByRole('tab', { name: /Timetable/ }).className).toContain('text-on-primary')
     expect(getByRole('tablist').querySelector('.ui-indicator-slide')).not.toBeNull()
-    fireEvent.click(getByRole('button', { name: 'Save' }))
-    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(queryByRole('button', { name: 'Save' })).toBeNull()
 
     fireEvent.click(getByRole('tab', { name: /Notices/ }))
     const link = await findByRole('link', { name: /Bus Stop Temporary Relocation/ })
@@ -655,7 +651,6 @@ describe('RouteControlBar', () => {
         currentKey={CTB_OPTIONS[0]!.key}
         onSelect={() => {}}
         variantKey="ctb|720|O|1"
-        onSave={() => {}}
         co="ctb"
         operators={['ctb']}
         route="720"
@@ -666,7 +661,7 @@ describe('RouteControlBar', () => {
 
     expect(queryByRole('tab')).toBeNull()
     expect(getByRole('heading', { name: 'Route details' })).not.toBeNull()
-    expect(getByRole('button', { name: 'Save' })).not.toBeNull()
+    expect(queryByRole('button', { name: 'Save' })).toBeNull()
     unmount()
   })
 
@@ -681,7 +676,6 @@ describe('RouteControlBar', () => {
         currentKey={lwbOptions[0]!.key}
         onSelect={() => {}}
         variantKey="lwb|A31|O|1"
-        onSave={() => {}}
         co="lwb"
         operators={['lwb']}
         route="A31"

@@ -1,249 +1,212 @@
 # TimoETA
 
-A clean, fast ETA (Estimated Time of Arrival) web application for Hong Kong public transit. Get real-time arrival information for KMB buses, MTR trains, and Light Rail.
+TimoETA is a Hong Kong transit ETA app. It shows live arrivals for buses, MTR, and Light Rail, lets you browse routes and timetables, and finds stops near you on a map. It runs as a Next.js app and fetches transit data straight from the browser. The only server code is there to work around two upstreams that block or lack browser access.
 
-## Features
+![Bus route detail with map, direction picker, fares, and stop timeline](docs/screenshots/bus-route-detail.png)
 
-### KMB Bus ETAs
+| Bus stop board                                         | Stop details dialog                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------- |
+| ![Bus stop board](docs/screenshots/bus-stop-board.png) | ![Stop details dialog](docs/screenshots/bus-stop-details.png) |
+| MTR station board                                      | Nearby stops on a map                                         |
+| ![MTR station board](docs/screenshots/mtr-station.png) | ![Nearby MTR stops on a map](docs/screenshots/nearby.png)     |
 
-- Real-time arrival times for KMB bus routes
-- Stop search by name/code with infinite scroll + fuzzy matching
-- Stop grouping for the same stop name (e.g., opposite road sides)
-- Route filtering by route number or exact direction variants
-- Color-coded route badges by type (Airport, Overnight, Cross-harbour, etc.)
-- **Fare information** for routes with supported fare data
+## What is in the app
 
-### MTR Next Train
+### Buses
 
-- Arrival times for MTR lines
-- Station search by name
-- View arrivals for all lines serving a station
-- Color-coded line indicators
-- Batched API with 429 backoff handling for improved reliability
+Bus mode covers KMB and LWB, plus Citybus, NLB, GMB, and LRT feeder routes from the `hk-bus-eta` dataset. Search by stop name or code, or type three or more characters to get a Contains search for every matching stop. Stops with the same base name and consecutive codes (KT313 to KT316, for example) are folded into one entry, which is handy when a stop sits on both sides of the road.
 
-### Light Rail Schedule
+Route badges at a stop work as filters. Click one to narrow the board, or open a route with several directions and service types to pick the exact variant. Each route card shows the next few buses, the fare to the terminus when available, an operator strip that splits when a route is jointly run, and a Details button with fares from that stop and the full timetable.
 
-- Real-time arrivals for LRT
-- Station search by name
-- View platform-specific arrivals
+The Routes tab has a searchable route list. You can search by route number, destination, or stop name, and filter by operator. Opening a bus route gives you a map, a direction picker, the full stop timeline with ETAs, fare sections or fares from a chosen boarding stop, and a route info dialog with timetables and notices. KMB and LWB routes also show route notices. Holiday fares switch in automatically on Sundays and public holidays where data exists, and you can toggle them yourself to compare.
 
-### General Features
+### MTR and Light Rail
 
-- Auto-refresh (10s, 15s, 30s, 60s, or off)
-- **Saved stops/stations management** via centralized sheet UI
-- **Favorites pinning and grouping** — Pin favorites to top and group by transport mode
-- **Deep linking** — Shareable URLs preserve mode, stop, and route filter state
-- **Stale indicators** — Age-based visual cues for data freshness
-- Favorites + Recent searches with local persistence
-- Multi-language support (English, Traditional Chinese, Simplified Chinese for KMB/NLB/GMB)
-- Dark/Light theme
-- Responsive design for mobile and desktop
-- Micro-caching with TTL and request deduplication
+The MTR stop board shows every line serving a station, with UP and DOWN trains, platform numbers, and service messages when the schedule is unavailable. The route browser lists lines, then stations along the line; expanding a station shows upcoming trains toward the terminus.
 
-## Tech Stack
+Light Rail does the same at platform level. Route cards show the next train, car count, whether a train is arriving or departing, and a Stopped marker when the feed says so. The route browser lists routes and stations in order.
 
-- **Framework**: Next.js 16 (App Router)
-- **UI**: React 19
-- **Styling**: Tailwind CSS v4 + shadcn/ui components
-- **State Management**: Zustand (persisted to localStorage)
-- **Language**: TypeScript 7
-- **Linting**: Oxlint
-- **Testing**: Vitest
-- **Search**: Fuse.js (fuzzy matching)
-- **Package Manager**: bun (preferred, via `bun.lock`) with npm/yarn/pnpm support
-- **Transit Data**: [hk-bus-eta](https://github.com/hkbus/hk-bus-eta) npm package (KMB, MTR, LRT routes, stops, ETAs, and fares)
+### Nearby, saved items, and settings
 
-## Getting Started
+Nearby uses your location to draw a map and list the closest stops or stations. You can adjust the search radius from 0.5 to 5 km, refresh your position, or leave Follow location on while you walk. In MTR mode the view also lists all lines and their stations; Light Rail mode lists all routes and stations.
 
-### Live Demo
+Saved holds favorites and recent searches in local storage. Favorites can be pinned, dragged into order, put into groups, searched, exported to JSON, and imported on another device. Up to 200 favorites and 12 recent items are kept.
 
-This app is deployed and running here:
+Settings covers theme, language, auto-refresh, joint-route operator preference, stop ordering, nearby radius, timetable detail, saved data, and storage. Language is English, Traditional Chinese, or Simplified Chinese; Simplified Chinese is only available in Bus mode. Auto-refresh can be off, 10s, 15s, 30s, or 60s, and stops polling while the tab is hidden. The map and app shell cache on the device, so the interface can open offline, though live arrivals still need a connection.
 
-- https://eta.hkjc.uk
+The URL keeps the current mode, tab, stop or station, and route filter. Language and refresh settings stay out of the shared link so opening one never overwrites someone else's preferences.
 
-### User Guide
+## Tech stack
 
-For comprehensive documentation on how to use TimoETA, see the **[User Guide](USER_GUIDE.md)**.
+Next.js 16 with the App Router, React 19, TypeScript 7 in strict mode, Tailwind CSS v4, shadcn/ui, Zustand, Framer Motion, and MapLibre GL JS with PMTiles. Oxlint handles linting, Prettier formatting, and Vitest with jsdom runs the tests. Fuse.js handles fuzzy searches, with stop search running in a Web Worker. The package manager is bun, though npm works too.
 
-The guide covers:
+## Running it locally
 
-- Detailed instructions for KMB Bus, MTR, and Light Rail features
-- Managing favorites and recent searches
-- Auto-refresh, language support, and themes
-- Deep linking and sharing
-- Tips, tricks, and troubleshooting
-
-### Prerequisites
-
-- Node.js 22+
-- npm, yarn, pnpm, or bun
-
-### Installation
+You need Node 22 or newer. Bun is preferred because `bun.lock` is checked in.
 
 ```bash
-# Clone the repository
 git clone https://github.com/timothy0509/eta.git
 cd eta
-
-# Install dependencies (with bun)
 bun install
-
-# Or with npm/yarn/pnpm
-npm install
-
-# Start the development server
-npm run dev
-
-# Or with bun
 bun run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open http://localhost:3000.
 
-### Build for Production
+`bun run dev` runs `predev` first. That downloads the map tile archive into `public/map/` and checks the Transport Department GTFS feed for timetable, fare, and joint-route updates. Existing files are skipped when they are current. The first run needs network access; in CI, a build fails if the map tiles or timetable snapshot cannot be produced, rather than shipping a blank map or empty timetable.
+
+For a production build:
 
 ```bash
-npm run build
-npm start
-
-# Or with bun
 bun run build
 bun start
 ```
 
-### Code Quality
+Checks:
 
 ```bash
-# Lint with Oxlint
-bun run lint
-
-# Type-check with TypeScript
-bunx tsc --noEmit
-
-# Run tests
-bun run test
-
-# Check formatting
-bun run format:check
+bun run lint          # Oxlint
+bunx tsc --noEmit     # type check (there is no typecheck script)
+bun run test          # Vitest, single pass
+bun run format:check  # Prettier
+bun run analyze       # bundle analyzer, closed by default
 ```
 
-### Fare Data
+To refresh the static data without starting the app:
 
-Fare data is now provided directly by the [hk-bus-eta](https://github.com/hkbus/hk-bus-eta) npm package.
-
-No local fare data extraction or Git LFS is required. The package includes up-to-date fare information for KMB routes as part of its EtaDb database.
-
-## Architecture
-
-- **Direct Client Fetching**: All transit API calls are made client-side, eliminating API route overhead
-- **Bundle Splitting**: Transport mode panes (KMB/MTR/LRT) load on-demand for faster initial load
-- **Caching**: In-memory MicroCache with TTL + IndexedDB persistence for ETA database
-- **Testing**: Vitest with tests in `lib/**/*.test.ts`
-
-## Project Structure
-
+```bash
+bun run fetch:map-tiles  # PMTiles archive, sprite sheets, glyph ranges
+bun run fetch:headway    # headways, fares, joint routes, LWB operator split
 ```
+
+Both scripts skip work that is already current. Environment overrides are listed below.
+
+## How it is put together
+
+Live requests go from the browser to the transit APIs. `lib/eta/client.ts` deduplicates in-flight requests by normalized keys, and `lib/eta/http.ts` adds timeouts based on connection quality, one retry on timeouts or 5xx, and an HTML error sanitiser. Responses sit in a small in-memory cache with per-policy TTLs; the ETA database and static snapshots also persist in IndexedDB. MTR requests are batched, and a 429 response starts a backoff that is shared across tabs.
+
+Two route handlers exist on purpose. `/route-notices` proxies the KMB/LWB notice feed because it has no CORS headers. `/map-waypoints/[...file]` proxies route geometry because some mobile networks block `github.io`. Everything else is fetched by the client.
+
+`scripts/fetch-headway.mjs` builds timetable, fare, joint-route, and LWB operator data from the Transport Department headway GTFS feed into `public/headway/`, `public/fares/`, `public/gtfs/`, and `lib/eta/gtfs/operators.json`. `scripts/fetch-map-data.mjs` mirrors the PMTiles archive, Protomaps sprites, and only the glyph ranges the map style needs. CJK labels are drawn locally by MapLibre.
+
+The mode panes, route views, nearby, settings, favorites, and result lists load with `next/dynamic`, and inactive tabs stay mounted in `KeepAlivePanel`. The service worker caches the app shell and static assets only. Live ETA requests always hit the network.
+
+## Project layout
+
+```text
 app/
-  page.tsx
-  layout.tsx
+  layout.tsx / page.tsx / home-client.tsx / home-loading.tsx
+  error.tsx / global-error.tsx / loading.tsx / not-found.tsx
   globals.css
+  robots.ts / sitemap.ts
+  route-notices/route.ts             # KMB/LWB notices proxy
+  map-waypoints/[...file]/route.ts   # route geometry passthrough
 
 components/
   eta/
-    panes/              # Mode-specific pane components
-      kmb-pane.tsx      # KMB main interface
-      lrt-pane.tsx      # LRT main interface
-      mtr-pane.tsx      # MTR main interface
-    auto-refresh.tsx    # Auto-refresh menu
-    favorites.tsx       # Favorites panel with pinning and grouping
-    lang-sync.tsx       # Language synchronization
-    language-toggle.tsx # Language selector
-    lrt-stop-search.tsx # LRT stop search
-    mode-tabs.tsx       # KMB/MTR/LRT tab switcher
-    pane-skeleton.tsx   # Loading skeleton for panes
-    results-kmb.tsx     # KMB ETA results display
-    results-lrt.tsx     # LRT schedule display
-    results-mtr.tsx     # MTR schedule display
-    route-badge.tsx     # Color-coded route badge component
-    route-filter.tsx    # Route filter badges and direction picker
-    station-search.tsx  # MTR station search
-    stop-search.tsx     # KMB stop search
-  ui/                    # shadcn/ui components
+    app-shell.tsx                    # top bar, side rail, bottom nav
+    home-layout.tsx / keep-alive-panel.tsx
+    hooks/                           # refresh registry, URL sync
+    panes/                           # bus, MTR, LRT stop panes and helpers
+    views/                           # route views, nearby, settings, drilldown
+    favorites.tsx                    # favorites, groups, reordering, recents
+    route-filter.tsx                 # unified bus route filter
+    route-control-bar.tsx
+    route-details-dialog.tsx
+    route-info-dialog.tsx
+    route-notices.tsx
+    route-stop-timeline.tsx
+    stop-search.tsx / station-search.tsx / lrt-stop-search.tsx
+    stop-fare-table.tsx / fare-view-toggle.tsx
+    results-kmb.tsx / results-mtr.tsx / results-lrt.tsx
+    transit-map.tsx
+    ...                              # cards, badges, skeletons, motion
+  m3/                                # small motion and search primitives
+  ui/                                # shadcn/ui components
 
 lib/
-  data/
-    lrt-stations.ts     # LRT station definitions
-    mtr-stations.ts     # MTR station definitions
+  data/                              # MTR and LRT station lists
   eta/
-    cache/              # Caching infrastructure
-      idb.ts            # IndexedDB persistence
-      keys.ts           # Cache key definitions
-      micro-cache.ts    # In-memory cache with TTL
-      policy.ts         # Cache policy configuration
-    direct/             # Direct fetch clients (replaces API routes)
-      eta-db.ts         # ETA database client
-      eta-db-list.ts    # ETA database list manager
-      kmb.ts            # KMB direct fetch client
-      lrt.ts            # LRT direct fetch client
-      mtr.ts            # MTR direct fetch client
-      shared.ts         # Shared direct fetch utilities
-    cache.ts            # Cache initialization
-    client.ts           # API client functions
-    eta-db-index.ts     # ETA database indexing
-    format.ts           # ETA formatting utilities
-    hk-bus-eta.ts      # Adapter layer for hk-bus-eta package
-    http.ts             # HTTP fetch utilities with error handling
-    kmb-cache.ts        # KMB-specific caching logic
-    kmb-fares.ts        # KMB fare computation (uses hk-bus-eta)
-    kmb-stop-name.ts    # Stop name processing
-    kmb.ts              # KMB provider (mapped from hk-bus-eta)
-    line-colors.ts      # MTR/LRT line color mappings
-    lrt.ts              # LRT provider (mapped from hk-bus-eta)
-    mtr.ts              # MTR provider (mapped from hk-bus-eta)
-    promise-pool.ts     # Concurrent request management
-    route-badge.ts      # Route badge color logic
-    stale.ts            # Stale data detection logic
-    types.ts            # Shared types
-    url-state.ts        # URL state serialization for deep linking
-    use-auto-refresh.ts # Auto-refresh hook
-    use-infinite-scroll.ts    # Infinite scroll hook
-    use-lrt-schedule.ts # LRT schedule data hook
-    use-mtr-schedule.ts # MTR schedule data hook
-  store.ts              # Zustand store (favorites, settings)
-  utils.ts              # General utilities
+    cache/                           # idb, keys, micro-cache, policy
+    direct/                          # kmb, mtr, lrt, eta-db, map, osrm, waypoints, shared
+    fares/                           # fare matrix loader, lookup, hook
+    headway/                         # headway loader, lookup, bands, timetables
+    gtfs/operators.json              # generated LWB route list
+    client.ts                        # client APIs and in-flight dedupe
+    http.ts                          # fetch wrapper, timeouts, retries, errors
+    url-state.ts                     # deep link encode/decode
+    stale.ts / format.ts / geo.ts / routing.ts
+    route-search.ts / stop-search-pipeline.ts / stop-search.worker.ts
+    companies.ts / operator-colors.ts / line-colors.ts / route-badge.ts
+    i18n.ts / types.ts
+    ...                              # hooks, filters, helpers, colocated tests
+  store.ts                           # persisted Zustand store
+  utils.ts / version.ts / env.ts / test-utils.tsx
+
+public/
+  fares/fares.json                   # generated fare matrices
+  headway/headway.json               # generated headway and timetable index
+  headway/manifest.json
+  gtfs/joint-routes.json
+  map/fonts/, map/sprite/            # mirrored map assets
+  map/hong-kong.pmtiles              # fetched at build time, gitignored
+  sw.js / site.webmanifest / icons
+
+scripts/
+  fetch-headway.mjs
+  fetch-map-data.mjs
+  headway-days.mjs / headway-variants.mjs
+  holiday-fares.mjs / fare-holiday.mjs
+  *.test.mjs
+
+docs/screenshots/                    # README and user guide images
 ```
 
-## Data Sources
+## Where the data comes from
 
-This application uses the [hk-bus-eta](https://github.com/hkbus/hk-bus-eta) npm package, which provides:
-
-- **KMB**: Bus routes, stops, ETAs, and fare data (sourced from official KMB APIs)
-- **MTR**: Train routes, stations, and next train ETAs (sourced from official MTR APIs)
-- **Light Rail**: Routes, stations, and arrival schedules (sourced from official LRT APIs)
-
-The hk-bus-eta package maintains a single, cached EtaDb that aggregates all transit data with proper caching, holiday schedules, and service day logic.
+| Data                                                    | Source                                                                                                  |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Bus routes, stops, and most bus operator ETAs           | `hk-bus-eta` EtaDb snapshot, cached in IndexedDB                                                        |
+| KMB and LWB live ETAs                                   | `data.etabus.gov.hk` stop-eta endpoint                                                                  |
+| MTR schedules                                           | `rt.data.gov.hk` getSchedule endpoint                                                                   |
+| Light Rail arrivals and route list                      | `hk-bus-eta` and the Light Rail open data it bundles                                                    |
+| Timetables, fare matrices, joint routes, LWB route list | Transport Department headway GTFS feed (`static.data.gov.hk/td/pt-headway-en`), compiled at build time  |
+| Fallback stop-to-terminus fares                         | `hk-bus-eta` fare arrays                                                                                |
+| Route geometry                                          | hkbus route-waypoint dataset through `/map-waypoints`, OSRM fallback, then straight lines between stops |
+| Route notices                                           | KMB/LWB notice feed at `app.kmb.hk` through `/route-notices`                                            |
+| Basemap                                                 | PMTiles archive generated from OpenStreetMap data; sprites and glyphs from Protomaps assets             |
 
 ## Configuration
 
-All map endpoints are build/deploy configuration with sane defaults checked in to `lib/env.ts`. Overrides go through `NEXT_PUBLIC_*` environment variables at build time (they are inlined into the client bundle) and at server runtime (the CSP's `connect-src` and the preconnect hints in `app/layout.tsx` are derived from the same values, so a different tile host works end to end without source changes). The tile archive default is same-origin on purpose: some mobile networks block or degrade third-party tile hosts, and same-origin never is. `scripts/fetch-map-data.mjs` runs as the `predev`/`prebuild` step and keeps `public/map/hong-kong.pmtiles` (gitignored) fresh from the `hk-pmtiles-generation` build output; `FORCE_MAP_TILE_FETCH=1` forces a re-download, `MAP_TILE_FETCH_URL` points it at another mirror.
+Public config is build-time config. `NEXT_PUBLIC_*` values are inlined into the client bundle. The CSP `connect-src` and the preconnect hints in `app/layout.tsx` are built from the same map endpoint values, so changing a tile, glyph, sprite, waypoint, or OSRM host works without editing code.
 
-| Variable                               | Default                              | Purpose                                                                                                                                       |
-| -------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SITE_URL`                 | `https://eta.hkjc.uk`                | Canonical/OG base URL                                                                                                                         |
-| `NEXT_PUBLIC_MAP_TILE_ARCHIVE_URL`     | `/map/hong-kong.pmtiles`             | Vector basemap (PMTiles); fetched at build time into `public/map/` and served same-origin                                                     |
-| `NEXT_PUBLIC_MAP_GLYPHS_URL`           | `/map/fonts/{fontstack}/{range}.pbf` | Label glyph fonts, mirrored at build time into `public/map/fonts/` (CJK renders locally, never fetched)                                       |
-| `NEXT_PUBLIC_MAP_SPRITE_URL`           | `/map/sprite/sprite`                 | Label/POI sprite sheet, mirrored at build time into `public/map/sprite/`                                                                      |
-| `NEXT_PUBLIC_ROUTE_WAYPOINTS_BASE_URL` | `/map-waypoints`                     | Prebuilt route path geometry, same-origin passthrough (`app/map-waypoints/[...file]`; upstream is `NEXT_PUBLIC_ROUTE_WAYPOINTS_UPSTREAM_URL`) |
-| `NEXT_PUBLIC_OSRM_BASE_URL`            | `https://router.project-osrm.org`    | Fallback route geometry router                                                                                                                |
+| Variable                                   | Default                                   | Purpose                                      |
+| ------------------------------------------ | ----------------------------------------- | -------------------------------------------- |
+| `NEXT_PUBLIC_SITE_URL`                     | `https://eta.hkjc.uk`                     | Canonical URL, OpenGraph, sitemap            |
+| `NEXT_PUBLIC_APP_VERSION`                  | `0.1.0`                                   | Version shown in Settings                    |
+| `NEXT_PUBLIC_BUILD_TIME`                   | build time                                | Sitemap `lastModified`                       |
+| `NEXT_PUBLIC_MAP_TILE_ARCHIVE_URL`         | `/map/hong-kong.pmtiles`                  | Vector basemap archive                       |
+| `NEXT_PUBLIC_MAP_GLYPHS_URL`               | `/map/fonts/{fontstack}/{range}.pbf`      | Label glyph endpoint                         |
+| `NEXT_PUBLIC_MAP_SPRITE_URL`               | `/map/sprite/sprite`                      | Sprite sheet stem                            |
+| `NEXT_PUBLIC_ROUTE_WAYPOINTS_BASE_URL`     | `/map-waypoints`                          | Route geometry base URL                      |
+| `NEXT_PUBLIC_ROUTE_WAYPOINTS_UPSTREAM_URL` | `https://hkbus.github.io/route-waypoints` | Upstream used by the waypoints route handler |
+| `NEXT_PUBLIC_OSRM_BASE_URL`                | `https://router.project-osrm.org`         | Fallback route geometry router               |
+
+Build-script overrides:
+
+- Map data: `MAP_TILE_FETCH_URL`, `MAP_SPRITE_FETCH_URL`, `MAP_FONT_FETCH_URL`, `FORCE_MAP_TILE_FETCH=1`
+- Headway and fares: `TD_HEADWAY_BASE_URL`, `TD_HEADWAY_GTFS_URL`, `TD_HEADWAY_DATE_URL`, `HKBUS_DB_URL`, `FORCE_HEADWAY_FETCH=1`
+
+If you add a browser fetch host that is not one of the configurable map endpoints, add it to `connect-src` in `next.config.ts` or the browser will block it.
 
 ## Attribution
 
 **Map data.** The basemap tiles and fallback route geometry are built on data from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the Open Database License. ODbL requires this attribution to be visible on maps that display its data; the app shows it in the map's attribution control, and it is repeated here.
 
-**Bundled software.** The app bundles the following, whose copyright and license notices are retained with the distribution as their BSD-3-Clause license requires: [MapLibre GL JS](https://github.com/maplibre/maplibre-gl), [`pmtiles`](https://github.com/protomaps/PMTiles), and [`@protomaps/basemaps`](https://github.com/protomaps/basemaps) (all BSD-3-Clause).
+**Bundled software.** The app bundles three BSD-3-Clause libraries: [MapLibre GL JS](https://github.com/maplibre/maplibre-gl), [`pmtiles`](https://github.com/protomaps/PMTiles), and [`@protomaps/basemaps`](https://github.com/protomaps/basemaps). Their license texts and copyright notices live in those repositories.
 
 **Transit data.** Where government open data is redistributed, its source is acknowledged as required by the DATA.GOV.HK terms of use: 資料來源：資料一線通 (Source: DATA.GOV.HK).
 
 ## License
 
-MIT
+TimoETA is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for the full text.

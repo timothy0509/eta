@@ -1,518 +1,283 @@
-# TimoETA - User Guide
+# TimoETA user guide
 
-A comprehensive guide to using TimoETA, your fast and reliable Hong Kong public transit companion for real-time arrival information.
+TimoETA shows Hong Kong bus, MTR, and Light Rail arrivals. It also browses routes, timetables, and fares, plots nearby stops on a map, and keeps the stops you use often in a favorites list.
 
-## Table of Contents
+The live app is at https://eta.hkjc.uk.
 
-- [Introduction](#introduction)
-- [Getting Started](#getting-started)
-- [KMB Bus ETAs](#kmb-bus-etas)
-- [MTR Next Train](#mtr-next-train)
-- [Light Rail Schedule](#light-rail-schedule)
-- [General Features](#general-features)
-  - [Auto-Refresh](#auto-refresh)
-  - [Favorites](#favorites)
-  - [Recent Searches](#recent-searches)
-  - [Language Support](#language-support)
-  - [Theme](#theme)
-  - [Deep Linking](#deep-linking)
-- [Tips & Tricks](#tips--tricks)
-- [FAQ](#faq)
-- [Troubleshooting](#troubleshooting)
+## Getting around
 
----
+The top bar switches between Bus, MTR, and Light Rail. Below that are five tabs: Routes, Stops, Nearby, Saved, and Settings. On a phone the tabs are along the bottom; on a wider screen they sit in a rail on the left.
 
-## Introduction
+![Top bar with the Bus, MTR, and Light Rail buttons, and the section rail on the left with Routes, Stops, Nearby, Saved, and Settings](docs/screenshots/navigation-desktop.png)
 
-TimoETA is a clean, fast web application that provides real-time arrival information for Hong Kong's public transit system, including:
+On a wide screen, use the buttons in the top bar to change mode and the left rail to change tab. On a phone, the mode buttons stay in the top bar and the five tabs move to a bar along the bottom.
 
-- **KMB Buses** - Real-time ETAs, stop search, route filtering, and fare information
-- **MTR Trains** - Next train arrivals for all MTR lines
-- **Light Rail** - Real-time schedules and platform-specific arrivals
+![Phone top bar and bottom tab bar](docs/screenshots/navigation-mobile.png)
 
-### Key Features
+A fresh install opens on Bus > Stops in Traditional Chinese, with 60 second auto-refresh and the system theme. Preferences and saved data stay in browser storage on the device.
 
-✨ **Real-time ETAs** - Accurate arrival times updated frequently  
-🔍 **Smart Search** - Fuzzy matching and stop grouping for easy navigation  
-⭐ **Favorites** - Save your frequently used stops and stations  
-🔄 **Auto-Refresh** - Automatic updates every 10-60 seconds  
-🌐 **Multi-language** - English, Traditional Chinese, and Simplified Chinese  
-📱 **Responsive Design** - Works perfectly on mobile and desktop  
-🎨 **Dark/Light Theme** - Choose your preferred visual style  
-🔗 **Shareable Links** - Share specific stop views via URL
+## Bus
 
----
+### Stops and arrival boards
 
-## Getting Started
+Open Stops with Bus selected, then click the search box. You can search by stop name or stop code. Names match in English, Traditional Chinese, or Simplified Chinese where available, and codes like `KT313` work too. Fuzzy matching means you do not need exact spelling.
 
-### Accessing the Application
+Stops with the same base name and consecutive codes are grouped into one search result. For example, a set of stops `KT313` to `KT316` along the same road shows as one entry. Pick it and the board loads arrivals for all those stops.
 
-Visit the live application at: **https://eta.hkjc.uk**
+If you type at least three characters, a **Contains: ...** result appears. Choose it to see every stop whose name contains that text. Results are split by stop and more stops load as you scroll.
 
-### Initial Setup
+![Stop search for Mong Kok with the Contains option and grouped stop results](docs/screenshots/bus-stop-search.png)
 
-1. **Select Your Transport Mode** - Choose from Bus (KMB), MTR, or Light Rail using the tabs at the top
-2. **Choose Your Language** - Click the language toggle (EN/繁/简) in the top-right corner
-3. **Set Auto-Refresh** - Configure how often ETAs update (10s, 15s, 30s, 60s, or off)
-4. **Start Searching** - Use the search box to find your stop or station
+Pick a result to load its arrivals.
 
----
+Under the search box, the route badges work as filters. Click a badge to show only that route. If a route number has more than one direction or service type, clicking it opens the variants so you can pick one. The active count appears next to Routes, and the clear button removes all route filters.
 
-## KMB Bus ETAs
+![Bus stop board with the stop search box, route badges as filters, Save button, and arrival cards](docs/screenshots/bus-stop-board.png)
 
-### Searching for a Bus Stop
+Each route card gives you:
 
-1. Click the **"Search stop name..."** button
-2. Type your stop name or stop code (e.g., "Mong Kok", "KT313")
-3. Results appear with:
-   - **Stop name** in your selected language
-   - **Stop code** (e.g., KT313-KT316)
-   - **Alternative language name** for reference
+- the route badge, destination, and direction
+- an operator strip on the left edge, split between both operators on joint routes
+- the next arrival, or **Now** when the bus is at the stop
+- the fare to the terminus when data exists, and the platform or stop code
+- any remarks from the operator
 
-### Understanding Stop Grouping
+Open a card to see later departures as tiles. The **Details** button appears in the expanded card.
 
-TimoETA intelligently groups stops with the same name:
+![Expanded bus route card with departure tiles and the Details button](docs/screenshots/bus-stop-expanded.png)
 
-- **Sequential stops** (e.g., KT313-KT316) are grouped together
-- Click a grouped stop to see ETAs for all stops in that location
-- This helps when buses stop on opposite sides of the road
+![Stop details dialog with the stop fare, fares from this stop, and the full timetable](docs/screenshots/bus-stop-details.png)
 
-### Using "Contains" Search
+The Details dialog has the stop name, fare summary, **Fares from this stop** to later stops, and the full timetable.
 
-For broader searches:
+The header shows when the data was last updated, how long ago that was, a **Stale** label if the data is old or flagged, and a refresh button. Bus data counts as stale after 60 seconds; MTR and Light Rail count as stale after 90 seconds. If a refresh fails, the board keeps the last results and shows the error.
 
-1. Type at least 3 characters
-2. Select **"Contains: [your search]"** from the results
-3. This searches all stops containing your text in their name
+**Save** adds the current stop, group, Contains query, or route filter to favorites. Saving the same thing twice does not duplicate it. Saved stops open in Stops; saved bus routes open in Routes.
 
-### Route Filtering
+### Routes
 
-#### Simple Mode (Default)
+Routes is the bus route browser. Search by route number, destination, or stop name. The operator button next to the box filters by operator, and **Load more** extends the result list.
 
-- Enter route numbers separated by commas (e.g., "40, 68X, 260X")
-- Leave blank to show all routes at the stop
+![Route search for 94 with the operator filter button and route result cards](docs/screenshots/route-search.png)
 
-#### Advanced Mode
+Route results show the badge, operator strip, origin and destination, and a few key stops. When a match came from a stop name, the matching text appears under the route.
 
-1. Toggle the **"Advanced"** switch
-2. Click **"Add"** to add route filters
-3. Select specific route variants from the dropdown
-4. Each variant shows:
-   - Route number with color-coded badge
-   - Destination and direction
-5. Remove filters with the trash icon
+![Bus route detail view with map, direction picker, fare toggles, and stop timeline](docs/screenshots/bus-route-detail.png)
 
-### Understanding ETA Results
+Open a route and you get:
 
-Each ETA shows:
+- **Direction picker**: pick outbound or inbound, destination, and service type. Special workings sit in their own group, and some carry a note about added or skipped stops.
+- **Map**: on desktop the map sits beside the stop list. On a phone it fills the screen behind a draggable sheet. Tapping a stop pin expands that stop in the list. Route geometry comes from the hkbus waypoint dataset, with OSRM and straight-line fallbacks.
+- **Info button**: opens route details. KMB and LWB routes get **Timetable** and **Notices** tabs. Other operators show the timetable without notices. The Save button there saves the route.
+- **Fares**: when fare data is present, switch between **Fare sections** (fare from each stop to the terminus, grouped by color) and **By boarding stop** (pick a stop and see fares to stops after it). Use **Holiday fares** when a route has separate holiday fares. Citybus routes also show a street rail when stop names include a street.
+- **Stops**: each card shows the next departure. Expand it for more times, remarks, and the stop code. **View ETAs** jumps to the stop board in Stops with matching stops grouped and the route filter applied where possible.
 
-- **Route Badge** - Color-coded by type:
-  - 🔴 Airport routes (A-series)
-  - 🔵 Overnight routes (N-series)
-  - 🟢 Cross-harbour routes
-  - 🟡 Regular routes
-- **Destination** - Where the bus is heading
-- **Arrival Time** - Minutes until arrival (e.g., "3 min", "12 min")
-- **Scheduled Time** - The planned departure time
-- **Fare** - Fare information when available
-- **Stale Indicator** - Visual cue if data is outdated
+With **By boarding stop** selected, pick a boarding stop from the dropdown and the fare rail updates for stops after it.
 
-### Saving Favorites
+![Bus route view with By boarding stop selected, showing the boarding stop dropdown and updated fare rail](docs/screenshots/bus-route-fares.png)
 
-1. After searching a stop, click the **heart icon** to save it
-2. Your favorites appear in the "Saved" panel on the right
-3. Favorites are stored locally in your browser
+The info button opens the route details dialog, with the Save button and the timetable.
 
----
+![Route details dialog with Save and a frequency timetable](docs/screenshots/bus-route-info.png)
 
-## MTR Next Train
+Timetables show first and last departures, frequency rows by day or day group, and special departures where the data has them. **Timetable detail** in Settings controls how many frequency rows appear.
 
-### Searching for a Station
+Route notices come from KMB and LWB. Joint routes with a KMB-family operator show those notices too. Citybus, NLB, and GMB routes do not have notices yet.
 
-1. Switch to the **MTR** tab
-2. Click **"Search station..."**
-3. Type the station name in English or Chinese
-4. Select your station from the results
+### MTR
 
-### Understanding Station Results
+MTR > Stops, search by station name or three-letter station code such as `ADM`. A station board has one card per line serving it. On desktop each card splits UP and DOWN into columns.
 
-The display shows:
+![MTR station board for Admiralty with line cards and UP/DOWN columns](docs/screenshots/mtr-station.png)
 
-- **Station name** with line indicators
-- **Color-coded line badges** - Each MTR line has its signature color
-- **Arrivals for all lines** serving the station
+Expand a card on a phone to see both directions with destinations and platforms. If the MTR feed returns a service message instead of a schedule, the board shows the message and a **View details** link when one is supplied. East Rail Line trains are marked via Racecourse where that applies.
 
-### Reading MTR ETAs
+MTR > Routes starts with line cards. Pick a line, and if it has more than one destination or service type, choose a variant first. The station timeline shows the next train toward the terminus at each station. Expand a station for both directions and platform numbers. **View ETAs** opens that station in Stops.
 
-Each arrival shows:
+MTR only has English and Traditional Chinese data. Simplified Chinese is disabled in this mode.
 
-- **Line color badge** (e.g., red for Tsuen Wan Line)
-- **Destination station**
-- **Arrival time** in minutes
-- **Platform number** (when available)
+### Light Rail
 
-### MTR Line Colors
+Light Rail > Stops searches by station name or numeric station ID. The board groups trains by platform. Each route row shows the route badge, destination, first arrival, and, when expanded, upcoming train tiles. Tiles include arrival or departure state, car count, and a **Stopped** marker where the feed reports one. The board also shows the system time from the Light Rail feed.
 
-- 🔵 **Island Line** - Blue
-- 🔴 **Tsuen Wan Line** - Red
-- 🟢 **Kwun Tong Line** - Green
-- 🟡 **Tseung Kwan O Line** - Purple
-- 🟣 **East Rail Line** - Light Blue
-- 🟤 **West Rail Line** - Magenta
-- 🟠 **Tung Chung Line** - Orange
-- ⚪ **Airport Express** - Dark Teal
-- 🟤 **Disneyland Resort** - Pink
+![Light Rail station board for Tuen Mun Ferry Pier with platform sections and route cards](docs/screenshots/lrt-station.png)
 
----
+Light Rail > Routes lists route cards. Open one to see every station in order with the next train and an expandable list of upcoming trains. **View ETAs** opens the station in Stops.
 
-## Light Rail Schedule
+Light Rail is limited to English and Traditional Chinese.
 
-### Searching for a Light Rail Station
+## Nearby
 
-1. Switch to the **Light Rail** tab
-2. Click **"Search station..."**
-3. Type the station name
-4. Select from the results
+Open Nearby in whichever mode you want. Allow location access, or click **Enable location** if the prompt was dismissed. The page draws a map and lists nearby stops or stations with distances. The screenshot uses a sample location near Tsim Sha Tsui.
 
-### Understanding LRT Results
+![Nearby MTR stations on the map for a sample location near Tsim Sha Tsui](docs/screenshots/nearby.png)
 
-The display shows:
+- **Search radius** runs from 0.5 to 5 km in 0.25 km steps and defaults to 2 km. It shares its value with Settings.
+- **Refresh location** takes a new reading.
+- **Follow location** keeps updating while the Nearby tab is active. Turn it off to stop tracking.
 
-- **Station name**
-- **Platform-specific arrivals**
-- **Route number** and **destination**
-- **Arrival time** in minutes
+The list shows up to 15 stops or stations, closest first. The radius narrows the search, but when fewer than 15 results fall inside it, the app falls back to the nearest 15 overall so you do not get an empty list. In MTR mode the page also lists every MTR line and its stations; Light Rail mode lists every route and its stations. Tap a row or map pin to open it in Stops.
 
-### LRT Route Information
+If location is denied, unavailable, times out, or the browser has no geolocation support, the page explains what happened. Location is read in the browser for distance and map display.
 
-Light Rail routes are numbered (e.g., 505, 610, 705)
+## Saved
 
-- Routes serve specific areas in the Northwest New Territories
-- Some routes are circular (loop routes)
-
----
-
-## General Features
-
-### Auto-Refresh
-
-Keep your ETAs up-to-date automatically:
-
-1. Click the **Auto** button in the top toolbar
-2. Choose your refresh interval:
-   - **10s** - Very frequent updates
-   - **15s** - Balanced
-   - **30s** - Moderate updates
-   - **60s** - Less frequent (default)
-   - **Off** - Manual refresh only
-
-**Tip:** Lower intervals use more data and battery on mobile devices.
+Saved has two tabs: Favorites and Recent.
 
 ### Favorites
 
-#### Saving Favorites
+Favorites can hold bus stops, grouped stops, Contains searches, bus routes, MTR stations, and Light Rail stations. They live in local browser storage. The list holds up to 200 items. When it is full, the oldest unpinned favorite drops off first. The screenshots here use example favorites and a sample group.
 
-1. Search for a stop/station
-2. Click the **heart icon** (♡) to save
-3. The icon fills (❤️) when saved
+At the top of Favorites:
 
-#### Managing Favorites
+- The search box filters by title, mode, route number, or group name.
+- Group chips appear once you have groups and filter by **All**, a group, or **Unassigned**.
+- Pinned items sit in their own section above unpinned items.
 
-Access your favorites in the **"Saved"** panel:
+To reorder items, drag the handle at the left of a row. Sections longer than 30 items switch to **Move up** and **Move down** buttons instead. The handle also works from the keyboard with the up and down arrows.
 
-**Favorites Tab:**
+The three-dot menu on a favorite lets you pin or unpin it, assign it to a group, or delete it. Bus stop favorites show route badges under the title.
 
-- **Pin items** - Click the pin icon to keep important stops at the top
-- **Move items** - Use up/down arrows to reorder
-- **Group items** - Assign favorites to custom groups
-- **Remove items** - Click the trash icon to delete
+![Saved example favorites with a pinned station, group chips, and the three-dot menu open showing Unpin, Assign to group, and Delete](docs/screenshots/saved-favorites.png)
 
-**Groups:**
+Open **Groups** to add a group by name, rename it, or delete it. Deleting a group leaves its favorites in place as unassigned. **View stops** shows the saved bus stops in that group with their arrivals; **Open in Stops** loads them together on a stop board.
 
-1. Type a group name and click **"Add group"**
-2. Assign favorites to groups using the **"Group"** dropdown
-3. Rename or delete groups as needed
+![Saved favorites with the Groups panel open, showing the add group field and a Commute group with view, open in Stops, rename, and delete buttons](docs/screenshots/saved-groups.png)
 
-**Tip:** Use groups to organize by location (e.g., "Home", "Office", "Shopping")
+### Recent
 
-### Recent Searches
+Recent keeps up to 12 items you opened, grouped into Today, Yesterday, This week, and Earlier. Click an item to reopen it, or use **Clear** to empty the list.
 
-The **"Recent"** tab shows your recent searches:
+![Recent tab grouped by day with an Admiralty station, an Argyle Centre stop, and a Central station entry](docs/screenshots/saved-recent.png)
 
-- Up to 12 recent searches are saved
-- Click any recent item to quickly reload it
-- Clear all recents with the **"Clear"** button
+## Settings
 
-### Language Support
+Settings uses tabs on desktop and expandable cards on a phone.
 
-TimoETA supports three languages:
+**Appearance** picks Light, Dark, or System. System follows the device and is the default.
 
-- **EN** - English
-- **繁** - Traditional Chinese (繁體中文)
-- **简** - Simplified Chinese (简体中文)
+**Language** picks EN, Traditional Chinese, or Simplified Chinese. Traditional Chinese is the default. Bus mode supports all three; MTR and Light Rail support English and Traditional Chinese only, so the Simplified Chinese button is disabled there. Switching into MTR or Light Rail while Simplified Chinese is active switches back to Traditional Chinese.
 
-**To change language:**
+**Auto Refresh** picks Off, 10s, 15s, 30s, or 60s. The default is 60s. It controls how often results update in Stops and selected route data in Routes. Polling pauses while the browser tab is hidden. Off loads once and leaves updates to the refresh buttons.
 
-1. Click the language toggle in the top-right corner
-2. Select your preferred language
-3. All UI elements update immediately
+**Route information** picks **Prefer KMB** or **Prefer Citybus** for jointly operated routes. It changes which operator's details, labels, and badge colors lead on those routes. The default is Prefer KMB.
 
-**Note:** KMB stop names and ETAs are available in all three languages. MTR and LRT primarily support English and Traditional Chinese.
+**Stop order** picks which company's stops appear first in the bus stop list, or **No preference**. The default is KMB first.
 
-### Theme
+**Nearby** sets the default search radius, 0.5 to 5 km in 0.25 km steps. The default is 2 km.
 
-Switch between dark and light modes:
+**Timetable detail** runs from level 1 (**Least**) to level 5 (**Most detailed**), default level 3. Level 5 lists every GTFS frequency window. Level 1 merges each continuous block of service into one span showing the shortest to longest headway, while keeping real breaks.
 
-1. Click the **theme toggle** (sun/moon icon) in the top-right
-2. Choose **Light**, **Dark**, or **System**
+**Saved data** shows your favorite and recent counts and provides:
 
-**System** automatically matches your device's theme setting.
+- **Export** downloads favorites as `timoeta-favorites.json`.
+- **Import** reads a favorites JSON file and replaces the current favorites. Invalid entries are skipped, valid ones are kept up to the 200 cap, and the message reports how many were kept or skipped.
+- **Clear search history** and **Clear all favorites** ask for a second click to confirm.
 
-### Deep Linking
+![Settings with the Saved data tab selected, showing counts and the Export, Import, and clear buttons](docs/screenshots/settings-saved-data.png)
 
-Share specific views with others:
+The export contains the favorite items, their pin flags, and group IDs. The group definitions themselves stay in the browser, so groups created on another device are not recreated by an import.
 
-- The URL updates as you search and filter
-- Copy and share the URL to let others see the exact same view
-- Example: `https://eta.hkjc.uk/?mode=kmb&stop=...&routes=40,68X`
+**Storage** has two reset actions:
 
-**Use cases:**
+- **Clear cached timetables** deletes downloaded stop and schedule data from the device. It downloads again next time.
+- **Reset all settings** puts appearance, language, auto-refresh, nearby radius, timetable detail, route information, and stop order back to defaults. Favorites and recent items are left alone.
 
-- Share your commute stops with friends
-- Bookmark frequently used views
-- Link to specific stops in messages or notes
+**About** shows the app version and data sources.
 
----
+## Sharing links
 
-## Tips & Tricks
+The address bar updates as you move around, so copying the URL gives someone the same view. The URL records mode, tab, stop or station, and route filter.
 
-### 🚀 Quick Tips
+| Parameter | Meaning                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------- |
+| `m`       | Mode: `kmb`, `mtr`, or `lrt`. Left out for the default `kmb`.                               |
+| `v`       | Tab: `routes`, `stops`, `nearby`, `saved`, or `settings`. Left out for the default `stops`. |
+| `km`      | Bus query type: `stop`, `stops`, or `contains`                                              |
+| `ks`      | Bus stop ID for `stop` queries                                                              |
+| `kss`     | Comma-separated bus stop IDs for `stops` queries                                            |
+| `kq`      | Text for `contains` queries                                                                 |
+| `kr`      | Bus route number text filter                                                                |
+| `ke`      | Comma-separated exact route variant keys                                                    |
+| `ms`      | MTR station code                                                                            |
+| `ls`      | Light Rail station ID                                                                       |
 
-1. **Bookmark your favorites** - Save your regular stops for one-click access
-2. **Use stop codes** - Faster than typing full names (e.g., "KT313" vs "Kwun Tong Ferry Pier")
-3. **Group your favorites** - Organize by location or purpose
-4. **Enable auto-refresh** - Set to 15s if you want more frequent updates than the 60s default
-5. **Filter by direction** - Tap a route badge to narrow to exact directions and reduce clutter
+Examples:
 
-### 🎯 Power User Features
+- `https://eta.hkjc.uk/?m=mtr&v=stops&ms=ADM`
+- `https://eta.hkjc.uk/?m=lrt&v=stops&ls=...`
+- `https://eta.hkjc.uk/?m=kmb&v=stops&km=stop&ks=...&kr=40`
 
-1. **Pin important stops** - Keep your most-used stops at the top of favorites
-2. **Share URLs** - Send direct links to specific stops
-3. **Use "Contains" search** - Find all stops with a common word (e.g., "Mong Kok")
-4. **Check stale indicators** - If data looks old, manually refresh
+Language and auto-refresh are not written to links and are ignored if present, so opening a link will not change the recipient's saved settings. Old `l`, `ar`, and `rfm` parameters are ignored as well.
 
-### 📱 Mobile Tips
+## Common questions
 
-1. **Add to home screen** - Install as a Progressive Web App (PWA) for quick access
-2. **Use landscape mode** - Better view of ETA tables
-3. **Reduce auto-refresh** - Save battery by using 30s or 60s intervals
+**Is it free?**
+Yes. The code is open source under the GNU General Public License v3.0.
 
-### 🔍 Search Tips
+**Which bus operators are included?**
+KMB and LWB come from the official KMB stop-eta endpoint. Citybus, NLB, GMB, and LRT feeder routes come from `hk-bus-eta`. Joint routes show both operators.
 
-1. **Fuzzy matching** - You don't need exact spelling
-2. **Mixed languages** - Search in English or Chinese
-3. **Stop codes** - Most accurate way to find a specific stop
-4. **Partial names** - Type part of the name and results appear
+**Where do fares and timetables come from?**
+Timetables, fare sections, by-stop fares, joint routes, and the LWB split are compiled from the Transport Department headway GTFS feed at build time. Stop boards also fall back to `hk-bus-eta` stop-to-terminus fares when no compiled matrix applies. If a route has no data, the app leaves the fare or timetable blank instead of guessing.
 
----
+**Why is the fare different with Holiday fares on?**
+Some routes have separate holiday fares. The toggle previews them. On Sundays and listed public holidays the app turns holiday fares on automatically.
 
-## FAQ
+**Why does a route have no timetable?**
+The Transport Department feed does not cover every route or service variant. When a route is missing there, the timetable dialog says so.
 
-### General Questions
+**Why do some routes have no notices?**
+Notices come from the KMB/LWB feed only. Joint routes with a KMB-family operator show them; Citybus, NLB, and GMB routes do not.
 
-**Q: Is TimoETA free to use?**  
-A: Yes, TimoETA is completely free and open source.
+**Does it work offline?**
+Not for live arrivals. The app installs as a PWA and caches its shell and static assets, so the interface can open without a connection and downloaded static data may still appear, but live ETAs need internet access.
 
-**Q: How accurate are the ETAs?**  
-A: ETAs are sourced directly from official KMB, MTR, and LRT APIs. Real-time accuracy depends on the transit operators' data.
+**Where is my data kept?**
+Favorites, recent items, and settings are in local browser storage. Cached stops and schedules are in browser storage. Location stays in the browser for Nearby. Nothing syncs between devices automatically; use Export and Import for favorites.
 
-**Q: Does the app work offline?**  
-A: No, an internet connection is required to fetch real-time data.
+**How many favorites and recents can I keep?**
+200 favorites and 12 recent items.
 
-**Q: Is my data stored or shared?**  
-A: All favorites and settings are stored locally in your browser. No data is sent to external servers.
+**Why is Simplified Chinese greyed out in MTR or Light Rail?**
+Those feeds only provide English and Traditional Chinese.
 
-### KMB Questions
+**What do UP and DOWN mean for MTR?**
+They are the two directions in the MTR schedule feed. Expand a line card on a station board to see both directions, destinations, and platforms.
 
-**Q: Why are some stops grouped together?**  
-A: Stops with the same name and sequential codes (e.g., opposite sides of the road) are grouped for convenience.
+**Why does Light Rail show Stopped?**
+The Light Rail feed marks services that are stopped or not taking passengers.
 
-**Q: What does the route badge color mean?**  
-A: Colors indicate route type: Airport (red), Overnight (blue), Cross-harbour (green), Regular (yellow).
+## If something is not working
 
-**Q: Can I see fare information?**  
-A: Yes, fares are displayed when available from the transit data.
+- **No search results**: check spelling, try a shorter part of the name, search in the other language, or use a stop, station, or route code. For bus stops, try Contains search once you have three characters.
+- **Arrivals not updating**: check the connection, check that Auto Refresh is not Off, and press the refresh button in the results header. Hidden tabs stop polling, so return to the tab to resume.
+- **Nearby is empty**: allow location permission, press Enable location or Refresh location, widen the radius, and try again near a window or outdoors.
+- **Favorites gone**: check that you are in the same browser and profile, and that site data was not cleared. Private windows may drop local storage when they close. Import a backup if you have one.
+- **Timetable, fare, or notices missing**: the feed may not cover that route, or the snapshot may need reloading. Open Settings > Storage > Clear cached timetables and reopen the route.
+- **Map missing**: check the connection and reload. The map assets are served from the same site. If only the route line is missing, the app falls back to straight lines between stops.
+- **A setting seems stuck**: use Settings > Storage > Reset all settings. Saved favorites stay in place.
+- **Old browser**: Chrome, Firefox, Safari, and Edge all work. Internet Explorer does not. Very old browsers may lack Web Workers, geolocation, or modern CSS support. Privacy modes that block local storage will stop favorites and settings from saving.
 
-**Q: What is "Contains" search?**  
-A: It searches all stop names containing your text, useful for finding multiple stops in an area.
+## Data sources and credits
 
-### MTR Questions
+- Bus routes, stops, and several operators' ETAs: `hk-bus-eta`
+- KMB and LWB live ETAs: `data.etabus.gov.hk`
+- MTR schedules: `rt.data.gov.hk`
+- Light Rail arrivals and routes: `hk-bus-eta` and Light Rail open data
+- Timetables, fares, joint routes, and the LWB split: Transport Department headway GTFS feed, compiled at build time
+- Route geometry: hkbus route-waypoints dataset, with OSRM as fallback
+- Route notices: KMB and LWB notice feed through a same-origin proxy
+- Map data: OpenStreetMap contributors, © OpenStreetMap contributors, under the Open Database License
 
-**Q: Why do I see multiple lines for one station?**  
-A: Interchange stations serve multiple MTR lines, and all arrivals are shown.
+Where government open data is redistributed, the source is acknowledged as required by the DATA.GOV.HK terms of use: 資料來源：資料一線通 (Source: DATA.GOV.HK).
 
-**Q: How often is MTR data updated?**  
-A: MTR ETAs update according to your auto-refresh setting.
+MapLibre GL JS, `pmtiles`, and `@protomaps/basemaps` are bundled under their BSD-3-Clause licenses. See each project's repository for the full license text and copyright notice.
 
-### Light Rail Questions
+## Help and license
 
-**Q: What areas does Light Rail serve?**  
-A: Light Rail serves Tuen Mun, Yuen Long, and Tin Shui Wai in the Northwest New Territories.
+Source code and issue tracker: https://github.com/timothy0509/eta
 
-**Q: Why do some routes have the same number?**  
-A: Some routes are circular (loop routes) that return to the starting point.
+TimoETA version 0.1.0. Last updated January 2027.
 
-### Favorites & Settings
-
-**Q: How many favorites can I save?**  
-A: There's no hard limit, but the UI is optimized for displaying 10-20 items comfortably.
-
-**Q: Will my favorites be lost if I clear my browser data?**  
-A: Yes, favorites are stored in browser local storage. Consider bookmarking important URLs.
-
-**Q: Can I sync favorites across devices?**  
-A: Not currently, but you can share URLs to recreate views on another device.
-
-**Q: What happens when I change languages?**  
-A: All UI text updates, and stop/station names change to the selected language where available.
-
----
-
-## Troubleshooting
-
-### Common Issues
-
-#### "No results found" when searching
-
-**Solutions:**
-
-1. Check your spelling
-2. Try searching in a different language
-3. Use fewer characters (minimum 2-3)
-4. Try the stop code instead of the name
-5. Use "Contains" search for broader results
-
-#### ETAs not updating
-
-**Solutions:**
-
-1. Check your internet connection
-2. Verify auto-refresh is enabled (not "Off")
-3. Try a manual page refresh
-4. Check if you see a stale indicator (old data)
-5. Clear browser cache and reload
-
-#### Favorites disappeared
-
-**Solutions:**
-
-1. Check if you cleared browser data recently
-2. Verify you're using the same browser/device
-3. Check browser settings for local storage permissions
-4. Re-add your important stops and bookmark the URLs
-
-#### Slow performance
-
-**Solutions:**
-
-1. Reduce auto-refresh frequency (try 30s or 60s)
-2. Close unnecessary browser tabs
-3. Clear browser cache
-4. Disable browser extensions temporarily
-5. Try a different browser
-
-#### Mobile display issues
-
-**Solutions:**
-
-1. Rotate to landscape mode for better table view
-2. Ensure you're using the latest browser version
-3. Check if your browser supports modern web features
-4. Try adding to home screen as a PWA
-
-#### Language not changing
-
-**Solutions:**
-
-1. Click the language toggle firmly
-2. Refresh the page and try again
-3. Clear browser cache
-4. Check browser console for errors (advanced)
-
-### Data Issues
-
-#### Stale data indicator appears
-
-This means the ETA data is old. Solutions:
-
-1. Manual refresh the page
-2. Check your internet connection
-3. Wait a few minutes for the system to recover
-4. The indicator should disappear when fresh data arrives
-
-#### Incorrect ETA times
-
-**Note:** ETAs are sourced from official APIs. If they seem incorrect:
-
-1. Check the scheduled time vs. real-time ETA
-2. Real-time ETAs can change due to traffic conditions
-3. Report persistent issues to the transit operator
-
-#### Missing routes
-
-**Solutions:**
-
-1. Some routes may not be available at certain times
-2. Check if it's an overnight route (N-series) running only at night
-3. Verify the route exists using the transit operator's official app
-4. Special routes may not be included in the data
-
-### Browser Compatibility
-
-**Supported browsers:**
-
-- Chrome (recommended)
-- Firefox
-- Safari
-- Edge
-- Mobile browsers (iOS Safari, Android Chrome)
-
-**Known issues:**
-
-- Internet Explorer is not supported
-- Some older browsers may have display issues
-- Privacy-focused browsers may block local storage
-
-### Getting Help
-
-If you encounter issues not covered here:
-
-1. **Check the GitHub repository:** https://github.com/timothy0509/eta
-2. **Report bugs:** Create an issue on GitHub
-3. **Try another browser:** Rule out browser-specific issues
-4. **Clear all data:** Reset by clearing browser cache and local storage
-
----
-
-## Additional Resources
-
-- **Live Application:** https://eta.hkjc.uk
-- **Source Code:** https://github.com/timothy0509/eta
-- **Data Source:** [hk-bus-eta](https://github.com/hkbus/hk-bus-eta) npm package
-
----
-
-## Version History
-
-- **Current Version:** 0.1.0
-- **Last Updated:** 2026
-
----
-
-## License
-
-TimoETA is open source software licensed under the MIT License.
-
----
-
-_Thank you for using TimoETA! We hope this guide helps you make the most of your Hong Kong transit experience._
+GNU General Public License v3.0. See [LICENSE](LICENSE) for the full text.
